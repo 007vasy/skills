@@ -121,4 +121,5 @@ When the brainstorm prompt fires (see `references/prompt_templates.md`):
 2. Map each generated stressor to a category from `assets/stressor_categories.json`.
 3. Check floors. Where you are short, scan this catalogue for an inspiration in that category and re-cast it for the user's domain — never copy verbatim.
 4. Include ≥3 black swans drawn or adapted from the seeds above.
-5. Run `scripts/stressor_diversity_check.py` on the JSON list. Address any `missing_categories` or `boring_score` warnings before moving to attractor derivation.
+5. Run `scripts/stressor_diversity_check.py` on the JSON list. Address `missing_categories` and short lists. Novelty suggestions are prompts, not a gate.
+6. Split the list into `stressor_split.train` and `stressor_split.holdout` before deriving residues.

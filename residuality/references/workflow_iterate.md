@@ -44,7 +44,7 @@ Generate new entries via **Block C + D** (attractor first, residue second) for a
 In order:
 1. `scripts/residue_dedupe.py` — to merge any new residues into the existing stack.
 2. `scripts/contagion_matrix.py` — to re-score with new residues / new couplings.
-3. `scripts/criticality_estimate.py` — only if data sufficiency holds.
+3. `scripts/criticality_estimate.py` — descriptive diagnostics.
 4. `scripts/report_render.py` — to produce a fresh report with a run-log diff section.
 
 ### 5. Append history
@@ -58,7 +58,7 @@ The new `report.md` includes a "Run log diff" section near the top showing:
 - New residues added.
 - Residues marked obsolete.
 - Hotspot / brittleness changes.
-- Criticality regime change, if any.
+- Diagnostic changes (uncovered stressors, hold-out gaps, N, K).
 
 This is what makes iterate mode auditable. Without the diff, the user has no idea what your new run actually changed.
 

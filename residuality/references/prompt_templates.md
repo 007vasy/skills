@@ -45,12 +45,15 @@ Process:
 4. Score `novelty` 1-5: 1 = "every architect would list this", 5 = "would not appear in any standard risk register".
 5. Set `horizon`: now | 1y | 5y.
 
-Hard requirements (the diversity checker will reject the list otherwise):
+Structural aims (the diversity checker reports category floors and list size; novelty labels are descriptive, not a certificate):
 - Hit every category floor (regulatory ≥2, market ≥1, tech ≥2, human ≥2, adversarial ≥2, environmental ≥1, supply-chain ≥1, scale ≥2, time ≥1).
 - ≥30 stressors total.
-- ≥3 stressors with novelty=5 (black-swan / absurd).
-- Average novelty ≥ 3.0.
+- Include black-swan / absurd stressors that would not appear on a standard risk register. Self-assigned novelty 1-5 is a note to yourself, not a grade.
 - No stressor described in pure-tech terms — every stressor must include a 1-line business consequence.
+
+After the list exists, split it:
+- `stressor_split.train`: stressors used to derive residues.
+- `stressor_split.holdout`: stressors withheld until the residue stack is frozen. Prefer hold-out stressors a second reader would not have used to invent the stack.
 
 Anti-patterns to reject in your own list before saving:
 - "AWS region down" with no business consequence.
@@ -58,7 +61,9 @@ Anti-patterns to reject in your own list before saving:
 - "Service crashes" — what causes the crash?
 - All stressors clustered in tech + scale (likely floor failure).
 
-Output: a JSON array matching `stressors[]` in `assets/state_schema.json`. Then run `scripts/stressor_diversity_check.py` and address any warnings before proceeding.
+Output: a JSON array matching `stressors[]` in `assets/state_schema.json`, plus `stressor_split`. Then run `scripts/stressor_diversity_check.py` and address category-floor warnings before proceeding. Novelty suggestions are prompts, not a gate.
+
+**Human checkpoint.** Show the train list, the hold-out list, and the stated assumptions to the user. Ask which stressors they would never have written, and which assumptions they are least sure will still be true in 6-18 months. Do not derive residues until they have seen that split.
 ```
 
 ---
@@ -95,11 +100,12 @@ Minimal means:
 - Has an obvious 1-sentence implementation hint.
 
 Process (in order — do not skip):
-1. Open `references/residue_library.md`. Find the closest pattern (`source_pattern` field). If a pattern fits, use it; do not reinvent.
-2. If no pattern fits cleanly, you may propose a novel residue — but justify why no library pattern fit.
-3. Cite at least one entry from `user_stack_facts[]` this residue is compatible with (`stack_fit_citations`). If you cannot cite any, STOP and ask the user — do not invent a tech the user has not confirmed.
-4. List which stressors this residue addresses (`applies_to_stressors`). If only the current one, that is fine; if it covers others, list them too — that is what the dedupe step exploits.
+1. Derive the residue from this attractor, this architecture, and `user_stack_facts[]`. The residue must fit this context.
+2. Optionally glance at `references/residue_library.md` as a reflection prompt. If an entry happens to match after the residue is already clear, you may record `source_pattern`. Do not start from the library.
+3. Cite at least one entry from `user_stack_facts[]` this residue is compatible with (`stack_fit_citations`). Citations must be exact strings from that list. If you cannot cite any, STOP and ask the user — do not invent a tech the user has not confirmed.
+4. List which train stressors this residue addresses (`applies_to_stressors`). Do not peek at hold-out stressors to stretch coverage.
 5. Estimate cost: low | med | high.
+6. Write `assumption_expiry`: what real-world context shift in the next 6-18 months would silently break this residue.
 
 Hard rules (reject your own draft if any are violated):
 - If your residue requires REPLACING a component (DB → different DB, framework → different framework), you have written down another attractor description. Stop. Try again.
@@ -108,6 +114,8 @@ Hard rules (reject your own draft if any are violated):
 - If `estimated_cost == "high"`, you almost certainly violated the minimality rule. Re-check.
 
 Output: a `residue` object matching the schema, paired with the attractor as an `attractor_residue` entry.
+
+**Human checkpoint.** Ask the user to defend why this residue is minimal, and to name the assumption it leans on. If they cannot, the residue is not ready.
 ```
 
 ---
@@ -148,8 +156,10 @@ Process:
    - `hotspots[]`: top-quartile residues by load × brittleness. These are doing too much; they are tomorrow's incident.
    - `brittleness_rank[]`: the residue→residue couplings most likely to cascade.
    - `orphan_residues[]`: MUST be empty in a valid state. If non-empty you have a theatre-residue; remove it or find its real stressor.
+   - `uncovered_stressors[]`: stressors with coverage 0. Surface every one. Do not hide them behind a clamped coverage score.
+   - `holdout`: if a hold-out split exists, report which unseen stressors the frozen stack covered.
 
-Hard rule: surface the 3-bullet narrative ("Most-loaded residue: X, addresses N stressors. Most brittle coupling: Y → Z. Lowest-coverage stressor: S.") in the report BEFORE any matrix table. Numbers without narrative are wallpaper.
+Hard rule: surface the narrative ("Most-loaded residue: X. Most brittle coupling: Y → Z. Uncovered stressors: …") in the report BEFORE any matrix table. Numbers without narrative are wallpaper.
 ```
 
 ---
@@ -159,22 +169,20 @@ Hard rule: surface the 3-bullet narrative ("Most-loaded residue: X, addresses N 
 Use this in step 6 of the core loop, after contagion.
 
 ```
-Estimate where the residue-augmented architecture sits on the criticality spectrum.
+Report descriptive graph and coverage diagnostics. Do not classify a regime.
 
 Process:
-1. Confirm the data is sufficient: ≥25 stressors AND ≥8 distinct residues in the stack. If not, set `regime: "indeterminate — need more data"` and stop.
+1. Run contagion first so coverage, orphans, and hold-out results exist.
 2. Run `scripts/criticality_estimate.py --in <state.json> --out <state.json>`.
 3. Read the output:
    - `N`: number of components.
-   - `K`: average coupling per component.
-   - `P`: constraint density (0-1).
-   - `regime`: frozen | edge | chaotic.
-   - `deltas[]`: suggested moves with expected NKP shift.
-4. If `regime == "frozen"`: the architecture is rigid and brittle to novelty. Proposed deltas typically add residues that decouple a hotspot or introduce a fallback path.
-5. If `regime == "chaotic"`: the architecture cascades easily. Proposed deltas typically add bulkheads or remove a brittle coupling.
-6. If `regime == "edge"`: report it; no automatic deltas needed unless the user wants a stretch goal.
+   - `K`: average undirected degree of the naive architecture.
+   - `diagnostics`: uncovered stressors, orphans, max load, mean coverage, hold-out gaps.
+   - `prompts[]`: reflection prompts grounded in those diagnostics.
+4. Surface every uncovered stressor and every failed hold-out stressor to the user.
+5. Do not stamp frozen / edge / chaotic. Do not say "no deltas required".
 
-See `references/criticality_guidance.md` for the heuristics behind N, K, P thresholds.
+See `references/criticality_guidance.md`.
 ```
 
 ---
@@ -194,10 +202,11 @@ Process:
    - `contagion.csv` (full matrix for power users)
    - `summary.json` (machine-readable digest)
 3. Open `report.md`. Confirm:
-   - The exec summary is 3 bullets max.
+   - The exec summary names uncovered stressors and hold-out gaps when they exist.
    - Every section has content or an explicit `_No data — see workflow step N_` placeholder. Empty sections must NOT be silently fabricated.
    - No `orphan_residues` appear in the residue stack section.
    - No residue without `stack_fit_citations` made it through.
+   - The report does not certify a regime or say that no further thought is required.
 4. If iterating, the report includes a run-log diff section showing what changed since the previous run.
 ```
 
@@ -249,7 +258,7 @@ Process:
 3. Append a `history[]` entry with this turn's `mode: "iterate"`, `note: "<one line>"`, `changed_sections: [...]`.
 4. Save with `scripts/state_io.py save`. Re-render the report.
 
-Hard rule: never overwrite or delete prior `attractors_residues` entries that are still relevant. If a residue is now obsolete, keep it but mark `merge_log` with `dropped_id: <id>, kept_id: null, similarity: -1` and a `reason`.
+Hard rule: never overwrite or delete prior `attractors_residues` entries that are still relevant. If a residue is now obsolete, keep it but mark `merge_log` with `dropped_id: <id>, kept_id: null, similarity: -1` and a `reason`. `scripts/state_io.py save` will refuse a write that drops prior history or prior attractor/residue ids.
 ```
 
 ---
@@ -271,7 +280,7 @@ Inputs you need from the user:
 Then:
 1. Run `scripts/residue_dedupe.py` (the user's list may have duplicates).
 2. Run `scripts/contagion_matrix.py`.
-3. Run `scripts/criticality_estimate.py` only if there are ≥8 deduped residues.
+3. Run `scripts/criticality_estimate.py` for descriptive diagnostics.
 4. Run `scripts/report_render.py` with sections for stressor-generation marked `_Skipped — contagion-only mode_`.
 ```
 
@@ -286,7 +295,7 @@ You are biasing the analysis toward <focus_area> ∈ {security, cost, regulatory
 
 Apply the weight table from `references/focus_biasing.md`:
 - Stressor brainstorm (Block B): bias generation toward the focus area's high-weight categories. The category floors from `assets/stressor_categories.json` STILL APPLY — bias adds, never removes.
-- Residue derivation (Block D): prefer library patterns from the focus area's preferred list when more than one fits.
+- Residue derivation (Block D): still derive from context first. Focus may colour which stressors you linger on; it does not authorise catalogue matching.
 - Report render (Block H): the exec summary leads with the focus-area framing.
 
 Hard rule: focus is a bias, not a filter. A stressor outside the focus area that is critical to the business stays in.

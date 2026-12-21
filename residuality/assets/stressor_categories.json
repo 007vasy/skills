@@ -11,7 +11,6 @@
     { "id": "scale",        "label": "Scale / load",             "min_count": 2, "examples": ["queue contention at peak", "tenant 100x larger than median", "long-tail latency tail blows SLO", "fan-out blowup"] },
     { "id": "time",         "label": "Time / lifecycle",         "min_count": 1, "examples": ["leap-second event", "DST transition", "5y data accretion makes a query unviable", "domain expires"] }
   ],
-  "boring_score_threshold": 0.6,
   "novelty_average_floor": 3.0,
-  "notes": "Min counts are floors. The diversity checker rejects stressor sets that fail any floor or whose average novelty is below novelty_average_floor. Focus biasing may add weight to a category but never reduce its min_count."
+  "notes": "Min counts are structural floors for category coverage. Novelty averages are descriptive labels, not a pass/fail certificate. Focus biasing may add weight to a category but never reduce its min_count."
 }

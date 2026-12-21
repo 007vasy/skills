@@ -57,7 +57,7 @@ Read `hotspots`, `brittleness_rank`, `orphan_residues`. **Surface `orphan_residu
 
 ### 6. Criticality (only if data is sufficient)
 
-Run `scripts/criticality_estimate.py` only if `len(residue_stack) >= 8`. Otherwise set `regime: "indeterminate — need more data"`.
+Run `scripts/criticality_estimate.py` for descriptive graph and coverage diagnostics. There is no regime label.
 
 ### 7. Render report
 

@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""Stressor diversity checker.
+"""Stressor diversity diagnostics.
 
 Reads a state JSON (or a stand-alone {stressors: [...]} JSON) and reports:
   - category_coverage:  count per category
   - missing_categories: categories below their min_count floor
-  - boring_score:       0..1 — how boring this list looks (lower = more diverse)
-  - novelty_average:    average novelty 1..5
-  - black_swan_count:   stressors with novelty == 5
+  - novelty_average:    average of self-assigned novelty labels (descriptive)
+  - black_swan_count:   stressors labelled novelty == 5 (descriptive)
   - suggestions:        textual hints about what to add
 
-Exits non-zero if floors fail or if boring_score exceeds the threshold defined in
-assets/stressor_categories.json.
+Category floors and list size are structural prompts. Self-assigned novelty
+scores are reported, never used as a pass/fail certificate.
+
+With --strict, exits non-zero if category floors fail or the list has fewer
+than 30 stressors.
 """
 from __future__ import annotations
 
@@ -23,6 +25,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent
 SKILL_ROOT = SCRIPTS_DIR.parent
 CATEGORIES_PATH = SKILL_ROOT / "assets" / "stressor_categories.json"
 BLACK_SWAN_FLOOR = 3
+MIN_STRESSORS = 30
 
 
 def load_categories() -> dict:
@@ -41,30 +44,12 @@ def extract_stressors(payload: dict) -> list[dict]:
     raise SystemExit("input JSON must have a top-level 'stressors' array")
 
 
-def boring_score(stressors: list[dict], category_coverage: dict[str, int],
-                 cat_meta: dict[str, dict]) -> float:
-    """0..1, where 1 is maximally boring.
-
-    Heuristic blend:
-    - half: how far the average novelty is below the floor (zero if at/above)
-    - half: fraction of categories below their floor
-    """
-    if not stressors:
-        return 1.0
-    novelty_avg = sum(int(s.get("novelty", 1)) for s in stressors) / len(stressors)
-    novelty_floor = float(load_categories().get("novelty_average_floor", 3.0))
-    novelty_term = max(0.0, (novelty_floor - novelty_avg) / novelty_floor)
-    cats_below = sum(1 for cid, meta in cat_meta.items() if category_coverage.get(cid, 0) < meta["min_count"])
-    cat_term = cats_below / max(1, len(cat_meta))
-    return round(0.5 * novelty_term + 0.5 * cat_term, 4)
-
-
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="Stressor diversity check")
+    p = argparse.ArgumentParser(description="Stressor diversity diagnostics")
     p.add_argument("--in", dest="in_", default="-", help="path to state.json or '-' for stdin")
     p.add_argument("--out", default="-", help="path to write report JSON or '-' for stdout")
     p.add_argument("--strict", action="store_true",
-                   help="exit non-zero on floor failures or boring_score above threshold (default: report only)")
+                   help="exit non-zero if category floors fail or fewer than 30 stressors")
     args = p.parse_args(argv)
 
     payload = read_input(args.in_)
@@ -72,7 +57,6 @@ def main(argv: list[str] | None = None) -> int:
 
     cat_doc = load_categories()
     cat_meta = {c["id"]: c for c in cat_doc["categories"]}
-    boring_threshold = float(cat_doc.get("boring_score_threshold", 0.6))
 
     coverage = {cid: 0 for cid in cat_meta.keys()}
     for s in stressors:
@@ -86,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
     missing = [cid for cid, meta in cat_meta.items() if coverage.get(cid, 0) < meta["min_count"]]
     novelty_avg = round(sum(int(s.get("novelty", 1)) for s in stressors) / max(1, len(stressors)), 3)
     black_swan = sum(1 for s in stressors if int(s.get("novelty", 0)) == 5)
-    score = boring_score(stressors, coverage, cat_meta)
+    floors_met = (not missing) and (len(stressors) >= MIN_STRESSORS)
 
     suggestions: list[str] = []
     for cid in missing:
@@ -95,24 +79,32 @@ def main(argv: list[str] | None = None) -> int:
         sample = "; ".join(meta.get("examples", [])[:2])
         suggestions.append(f"add {gap} more '{cid}' stressor(s); inspiration: {sample}")
     if novelty_avg < float(cat_doc.get("novelty_average_floor", 3.0)):
-        suggestions.append(f"average novelty {novelty_avg} is below floor; add stressors with novelty 4-5")
+        suggestions.append(
+            f"average self-assigned novelty {novelty_avg} is below {cat_doc.get('novelty_average_floor', 3.0)}; "
+            "treat this as a prompt to look for stranger stressors, not a verdict"
+        )
     if black_swan < BLACK_SWAN_FLOOR:
-        suggestions.append(f"only {black_swan} novelty-5 (black-swan) stressors; floor is {BLACK_SWAN_FLOOR}")
-    if len(stressors) < 30:
-        suggestions.append(f"only {len(stressors)} stressors; aim for 30+ for a serious analysis")
+        suggestions.append(
+            f"only {black_swan} stressors labelled novelty-5; look for events that would not appear "
+            "on a standard risk register"
+        )
+    if len(stressors) < MIN_STRESSORS:
+        suggestions.append(f"only {len(stressors)} stressors; aim for {MIN_STRESSORS}+ for a serious analysis")
 
     report = {
         "stressor_count": len(stressors),
         "category_coverage": coverage,
         "missing_categories": missing,
-        "boring_score": score,
-        "boring_score_threshold": boring_threshold,
         "novelty_average": novelty_avg,
         "novelty_average_floor": float(cat_doc.get("novelty_average_floor", 3.0)),
         "black_swan_count": black_swan,
         "black_swan_floor": BLACK_SWAN_FLOOR,
         "suggestions": suggestions,
-        "passes": (not missing) and (score <= boring_threshold) and (black_swan >= BLACK_SWAN_FLOOR),
+        "floors_met": floors_met,
+        "notes": (
+            "Novelty and black-swan counts are self-assigned labels. "
+            "They describe the list; they do not certify diversity."
+        ),
     }
 
     text = json.dumps(report, indent=2) + "\n"
@@ -121,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         sys.stdout.write(text)
 
-    if args.strict and not report["passes"]:
+    if args.strict and not floors_met:
         return 2
     return 0
 

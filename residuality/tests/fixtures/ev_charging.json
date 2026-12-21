@@ -95,22 +95,22 @@
     {
       "stressor_id": "S02",
       "attractor": {"name": "Driver can't initiate", "description": "QR is the only identity channel; without it the user abandons.", "why_system_drifts_here": "Single identity channel via QR."},
-      "residue": {"id": "R02", "name": "Camera/ALPR fallback identity", "intent": "Secondary identity channel via camera + plate recognition", "minimal_change_description": "Add camera-based ALPR as a secondary identity; manual reconciliation step when used.", "applies_to_stressors": ["S02", "S08", "S30", "S31", "S32"], "stack_fit_citations": ["iOS + Android clients native"], "source_pattern": "alpr_camera_fallback_identity", "estimated_cost": "med"}
+      "residue": {"id": "R02", "name": "Camera/ALPR fallback identity", "intent": "Secondary identity channel via camera + plate recognition", "minimal_change_description": "Add camera-based ALPR as a secondary identity; manual reconciliation step when used.", "applies_to_stressors": ["S02", "S08", "S30", "S31", "S32"], "stack_fit_citations": ["iOS + Android clients native"], "source_pattern": null, "estimated_cost": "med"}
     },
     {
       "stressor_id": "S03",
       "attractor": {"name": "Port locked indefinitely", "description": "Foreign object in port; firmware thinks cable is engaged; no automatic release.", "why_system_drifts_here": "Single unlock path."},
-      "residue": {"id": "R03", "name": "Unlock redundancy", "intent": "Secondary release path with attendant override + audit", "minimal_change_description": "Add a NFC + attendant remote override for cable release with mandatory audit log.", "applies_to_stressors": ["S03"], "stack_fit_citations": ["MQTT over TLS for charger telemetry"], "source_pattern": "unlock_redundancy", "estimated_cost": "med"}
+      "residue": {"id": "R03", "name": "Unlock redundancy", "intent": "Secondary release path with attendant override + audit", "minimal_change_description": "Add a NFC + attendant remote override for cable release with mandatory audit log.", "applies_to_stressors": ["S03"], "stack_fit_citations": ["MQTT over TLS for charger telemetry"], "source_pattern": null, "estimated_cost": "med"}
     },
     {
       "stressor_id": "S04",
       "attractor": {"name": "Billing model rebuild", "description": "Per-kWh assumption baked into billing; per-minute requires new billing model.", "why_system_drifts_here": "Single billing dimension."},
-      "residue": {"id": "R04", "name": "Per-minute billing path", "intent": "Record both per-kWh and per-minute on every session; switch dimension via config", "minimal_change_description": "Capture both dimensions on every session; parameterise the billed dimension; add reconciliation for transitions.", "applies_to_stressors": ["S04"], "stack_fit_citations": ["Postgres 14"], "source_pattern": "per_minute_billing_path", "estimated_cost": "med"}
+      "residue": {"id": "R04", "name": "Per-minute billing path", "intent": "Record both per-kWh and per-minute on every session; switch dimension via config", "minimal_change_description": "Capture both dimensions on every session; parameterise the billed dimension; add reconciliation for transitions.", "applies_to_stressors": ["S04"], "stack_fit_citations": ["Postgres 14"], "source_pattern": null, "estimated_cost": "med"}
     },
     {
       "stressor_id": "S05",
       "attractor": {"name": "Telemetry gap mid-session", "description": "Antenna tampering breaks telemetry; we cannot bill the lost interval.", "why_system_drifts_here": "Telemetry is the single source of truth for billing."},
-      "residue": {"id": "R05", "name": "Charge-session observability", "intent": "Periodic signed receipts at session events; flag gaps", "minimal_change_description": "Emit signed structured domain events at every state transition; flag any gap > N seconds for review.", "applies_to_stressors": ["S05", "S22", "S27"], "stack_fit_citations": ["Postgres 14", "MQTT over TLS for charger telemetry"], "source_pattern": "charge_session_observability", "estimated_cost": "low"}
+      "residue": {"id": "R05", "name": "Charge-session observability", "intent": "Periodic signed receipts at session events; flag gaps", "minimal_change_description": "Emit signed structured domain events at every state transition; flag any gap > N seconds for review.", "applies_to_stressors": ["S05", "S22", "S27"], "stack_fit_citations": ["Postgres 14", "MQTT over TLS for charger telemetry"], "source_pattern": null, "estimated_cost": "low"}
     },
     {
       "stressor_id": "S06",
@@ -145,7 +145,7 @@
     {
       "stressor_id": "S19",
       "attractor": {"name": "Bay blocked invisibly", "description": "ICE car parks in EV bay; charger thinks 'available' but is physically blocked.", "why_system_drifts_here": "No physical occupancy sensing."},
-      "residue": {"id": "R12", "name": "Camera occupancy sensing", "intent": "Camera-based occupancy detection feeds availability API", "minimal_change_description": "Add camera-based occupancy at each charger; expose via availability surface.", "applies_to_stressors": ["S19"], "stack_fit_citations": ["MQTT over TLS for charger telemetry"], "source_pattern": "alpr_camera_fallback_identity", "estimated_cost": "med"}
+      "residue": {"id": "R12", "name": "Camera occupancy sensing", "intent": "Camera-based occupancy detection feeds availability API", "minimal_change_description": "Add camera-based occupancy at each charger; expose via availability surface.", "applies_to_stressors": ["S19"], "stack_fit_citations": ["MQTT over TLS for charger telemetry"], "source_pattern": null, "estimated_cost": "med"}
     },
     {
       "stressor_id": "S23",
@@ -159,6 +159,10 @@
     }
   ],
   "residue_stack": [],
+  "stressor_split": {
+    "train": ["S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S11", "S12", "S13", "S14", "S15", "S18", "S19", "S22", "S23", "S25", "S26", "S27", "S29", "S30", "S31", "S32"],
+    "holdout": ["S10", "S16", "S17", "S20", "S21", "S24", "S28"]
+  },
   "history": [
     {"timestamp": "2026-05-03T08:00:00Z", "mode": "analyze", "note": "fixture init", "changed_sections": []}
   ],

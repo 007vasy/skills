@@ -26,17 +26,17 @@ Weights are multipliers applied during stressor brainstorming (Block B). They do
 
 Reading: under `--focus security`, generate roughly 3× as many adversarial stressors as you would under no focus, and 1.5× as many regulatory, tech, human, and supply-chain stressors. Floors still apply for environmental, market, etc.
 
-## Bias table — preferred residue patterns
+## Bias table — optional residue prompts
 
-When more than one library pattern fits, prefer the focus-aligned one.
+If, after deriving a residue from context, more than one library entry is a useful reflection prompt, the focus-aligned ones may be glanced at first. Focus never authorises catalogue-first matching.
 
 | Focus       | Preferred patterns |
 |---|---|
 | security    | `tenant_isolated_blast_radius`, `audit_log_immutability`, `key_rotation_dual_accept`, `manual_override_with_review`, `event_sourcing_audit_trail` |
 | cost        | `bulkhead`, `per_tenant_quota`, `query_capacity_guard`, `dependency_freeze_window`, `backpressure` |
-| regulatory  | `event_sourcing_audit_trail`, `audit_log_immutability`, `per_minute_billing_path`, `manual_override_with_review`, `runbook_as_code` |
+| regulatory  | `event_sourcing_audit_trail`, `audit_log_immutability`, `manual_override_with_review`, `runbook_as_code` |
 | performance | `circuit_breaker_fallback_cache`, `read_only_degraded_mode`, `bulkhead`, `query_capacity_guard`, `backpressure` |
-| safety      | `unlock_redundancy`, `local_autonomy`, `manual_override_with_review`, `alpr_camera_fallback_identity`, `runbook_as_code` |
+| safety      | `local_autonomy`, `manual_override_with_review`, `runbook_as_code` |
 
 ## Report framing
 

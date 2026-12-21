@@ -32,7 +32,7 @@ This is the intellectual spine of the method. Every term below is Residuality Th
 | **Incidence matrix** | Risks × controls — coverage (which risks are under-covered) and control load (which controls carry too much). |
 | **Coupling matrix** | Control × control brittleness — worst hidden couplings ranked. |
 | **Orphan residue** | A control that maps to no live risk — **risk theatre**; challenge or retire it. |
-| **Criticality (NKP)** | The enterprise **resilience regime**: *frozen* (over-controlled, rigid, brittle to novelty) ↔ *edge of chaos* (adaptive, contained failures) ↔ *chaotic* (small shocks cascade org-wide). Target the edge. |
+| **Graph and coverage diagnostics** | Descriptive reads of the control portfolio: uncovered risks, overloaded controls, orphan controls, shared dependencies. These numbers do not stamp a regime verdict. |
 
 ---
 
@@ -120,19 +120,19 @@ This is the intellectual spine of the method. Every term below is Residuality Th
 
 ---
 
-### Step 6 — Read the resilience regime (criticality)
+### Step 6 — Read coverage, coupling, and hold-out gaps
 
-**Goal.** Judge which regime the enterprise sits in, and what would move it toward the edge of chaos.
+**Goal.** Describe how the control portfolio actually behaves under the stressor set, including stressors withheld from control design.
 
 **How.**
-- **Frozen**: heavy coverage, dense controls, low coupling tolerance — the enterprise absorbs known shocks but is rigid and brittle to novelty. Symptom: every new stressor in Step 2 needed a bespoke exception.
-- **Chaotic**: sparse coverage, heavy coupling — small shocks cascade org-wide. Symptom: one shared dependency shows up in half the coupling matrix.
-- **Edge of chaos** (the target): failures happen but stay contained; controls are few, load-bearing, and loosely coupled.
-- Propose deltas: if frozen, add adaptive capacity and loosen over-specified controls; if chaotic, decouple shared dependencies and consolidate coverage onto fewer, stronger controls.
+- List risks nothing covers. An uncovered risk is a finding, not a rounding error.
+- List controls that carry a disproportionate share of the portfolio, and shared dependencies that would fail several controls at once.
+- If a hold-out set of risks was withheld while controls were designed, score those unseen risks against the frozen control portfolio. In-sample coverage of the same list used to invent controls is not a survival test.
+- If practitioners still want Kauffman language as a conversation metaphor, they may talk about rigidity versus cascade in prose. Do not treat "frozen" as both "too few controls" and "too many controls" — those older notes in this repository contradicted each other. Prefer the uncovered-risk and shared-dependency lists.
 
-**Output.** A one-paragraph regime verdict with two or three concrete deltas.
+**Output.** A one-paragraph diagnostic: uncovered risks, worst couplings, hold-out gaps, and two or three questions for leadership.
 
-**Watch-out.** Declaring a regime verdict on too little data. Ten stressors and five controls cannot tell you where the enterprise sits — you need the substantial stressor set from Step 2 and the full deduped stack from Step 4 before the read means anything.
+**Watch-out.** Declaring a verdict on too little data, or treating a clean coverage number as a certificate. Ten stressors and five controls cannot tell you how the enterprise survives the next context shift.
 
 ---
 
@@ -141,7 +141,7 @@ This is the intellectual spine of the method. Every term below is Residuality Th
 **Goal.** Turn the analysis into a living artefact leadership actually uses.
 
 **How.**
-- Assemble four pieces: the **risk register view** (risk → attractor → control), the **control portfolio**, the **contagion / heat view** (top couplings, orphans, under-covered risks), and the **regime verdict with deltas**.
+- Assemble four pieces: the **risk register view** (risk → attractor → control), the **control portfolio**, the **contagion / heat view** (top couplings, orphans, under-covered risks, hold-out gaps), and the **open questions** leadership still has to answer.
 - Set a re-run cadence — quarterly or semi-annual for most enterprises.
 - Define trigger events that force a fresh pass regardless of cadence: entering a new market, M&A activity, new regulation, a major incident, loss of a critical dependency.
 - Assign an owner for the artefact itself, not just for individual controls.
@@ -211,20 +211,20 @@ requires re-founding a division, that's another attractor.>
 
 ## Reuse existing assets
 
-- **Starter control catalogue:** `residuality/references/residue_library.md` holds ~26 named minimal controls — e.g. `circuit_breaker_fallback_cache`, `read_only_degraded_mode`, `manual_override_with_review`, `audit_log_immutability`, `runbook_as_code`, `dependency_freeze_window`. Many translate directly into enterprise terms (a manual override with review is a manual override with review, whether the process is digital or human). **Rule of thumb: reach for a catalogue control before inventing a bespoke one.**
-- **Mechanised passes:** the existing skill's Python scripts can make steps 2, 4, 5, and 6 rigorous rather than impressionistic — `residuality/scripts/stressor_diversity_check.py` (step 2), `residue_dedupe.py` (step 4), `contagion_matrix.py` (step 5), `criticality_estimate.py` (step 6).
-- **One honest caveat:** the criticality (NKP) read is a **heuristic, not a Monte-Carlo simulation**. Treat the regime verdict as a directional signal about brittleness — not a predicted incident rate.
+- **Optional control prompts:** `residuality/references/residue_library.md` holds named minimal software-oriented patterns. Some translate into enterprise terms (a manual override with review is a manual override with review). **Derive the control from this enterprise's attractor and operating model first.** The library is an optional prompt afterwards, not a catalogue to match.
+- **Mechanised passes:** the skill's Python scripts can catch mechanical gaps in steps 2, 4, 5, and 6 — `residuality/scripts/stressor_diversity_check.py` (step 2), `residue_dedupe.py` (step 4), `contagion_matrix.py` (step 5), `criticality_estimate.py` (step 6). They report coverage and graph diagnostics. They do not certify the enterprise.
+- **One honest caveat:** N, K, and coverage counts describe a snapshot. They are not a predicted incident rate and not a substitute for leadership judgement.
 
 ---
 
 ## Three rules that anchor the discipline
 
 1. **Business-first language.** Stressors and attractors must read so a non-specialist can engage with them; mechanism detail lives inside the control, not in the risk statement.
-2. **Minimal residues.** Always the smallest viable control. Catalogue patterns first; go bespoke only when nothing in the catalogue fits.
+2. **Minimal residues.** Always the smallest viable control, derived from this enterprise's attractor. Catalogue patterns are optional prompts after that thinking.
 3. **No fictional controls.** Every control must be something the enterprise can actually field. If you can't name how it would be stood up and who would own it, that's a gap to flag — not a control to claim.
 
 ---
 
 ## Source note
 
-This playbook adapts **Barry O'Reilly's Residuality Theory** — developed for software architecture, and set out in his book *Residues: Time, Change, and Uncertainty in Software Architecture* and his GOTO Copenhagen 2025 talk — to enterprise risk management. The criticality intuition (frozen ↔ edge of chaos ↔ chaotic) draws on **Stuart Kauffman's NKP model** of complex systems. All theory herein is O'Reilly's and Kauffman's; only the enterprise framing is adapted.
+This playbook adapts **Barry O'Reilly's Residuality Theory** — developed for software architecture, and set out in his book *Residues: Time, Change, and Uncertainty in Software Architecture* and his GOTO Copenhagen 2025 talk — to enterprise risk management. Context moves; a residue stack from eighteen months ago describes a company that no longer exists. All theory herein is O'Reilly's; only the enterprise framing is adapted.

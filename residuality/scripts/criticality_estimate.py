@@ -1,17 +1,13 @@
 #!/usr/bin/env python3
-"""Criticality (NKP) estimator.
+"""Descriptive graph and coverage diagnostics.
 
-Implements the heuristic from references/criticality_guidance.md:
+Reports honest structural numbers for the residue-augmented architecture:
   - N: number of components in naive_architecture.components
-  - K: average undirected weighted degree from naive edges + significant
-       contagion couplings (>= 0.5)
-  - P: constraint density (assumptions, regulatory/safety residues, focus areas)
+  - K: average undirected degree of the naive architecture graph
+  - coverage / load / coupling / hold-out diagnostics from contagion
 
-Then classifies regime (frozen | edge | chaotic | indeterminate ...) and emits
-recommended deltas for off-edge regimes.
-
-Data-sufficiency gate: requires len(stressors) >= MIN_STRESSORS AND
-len(residue_stack) >= MIN_RESIDUES, else regime = "indeterminate — need more data".
+These numbers describe the current snapshot. They do not classify a regime,
+assign a resilience score, or prescribe catalogue residues.
 
 Stdlib only.
 """
@@ -23,36 +19,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-MIN_STRESSORS = 25
-MIN_RESIDUES = 8
 COUPLING_SIGNIFICANT = 0.5
-
-# Regime thresholds (see references/criticality_guidance.md)
-K_FROZEN_MAX = 1.5
-K_CHAOTIC_MIN = 4.5
-P_CHAOTIC_MAX = 0.20
-
-# P contributions
-P_BASELINE = 0.10
-P_PER_ASSUMPTION = 0.05
-P_ASSUMPTION_CAP = 0.40
-P_PER_REG_SAFETY_RESIDUE = 0.04
-P_REG_SAFETY_CAP = 0.30
-P_PER_FOCUS = 0.05
-P_FOCUS_CAP = 0.20
-
-REGULATORY_PATTERNS = {
-    "audit_log_immutability",
-    "event_sourcing_audit_trail",
-    "per_minute_billing_path",
-    "manual_override_with_review",
-}
-SAFETY_PATTERNS = {
-    "unlock_redundancy",
-    "local_autonomy",
-    "alpr_camera_fallback_identity",
-    "runbook_as_code",
-}
 
 
 def compute_N(state: dict) -> int:
@@ -60,6 +27,7 @@ def compute_N(state: dict) -> int:
 
 
 def compute_K(state: dict) -> float:
+    """Average undirected degree of naive_architecture edges. Descriptive only."""
     arch = state.get("naive_architecture") or {}
     components = arch.get("components") or []
     if not components:
@@ -70,114 +38,92 @@ def compute_K(state: dict) -> float:
         if e.get("from") in comp_ids and e.get("to") in comp_ids:
             degree[e["from"]] += 1.0
             degree[e["to"]] += 1.0
-    # contagion couplings: each significant coupling contributes to the components
-    # touched by both residues
-    contagion = state.get("contagion") or {}
-    matrix = contagion.get("coupling_matrix") or []
-    residues = state.get("residue_stack") or []
-    # Build residue -> components-touched mapping. We don't have an explicit
-    # mapping, so we approximate: any component referenced in the residue's
-    # minimal_change_description by id. If unavailable, skip contagion contribution.
-    name_to_id = {c["name"].lower(): c["id"] for c in components if c.get("name")}
-    tech_to_id: dict[str, str] = {}
-    for c in components:
-        for ta in c.get("tech_assumptions") or []:
-            for tok in ta.lower().split():
-                if len(tok) >= 4 and tok.isalpha():
-                    tech_to_id.setdefault(tok, c["id"])
-    res_components: list[set[str]] = []
-    for r in residues:
-        text = " ".join([
-            r.get("minimal_change_description", ""),
-            r.get("intent", ""),
-            r.get("name", ""),
-        ])
-        text_lower = text.lower()
-        ids_found = {cid for cid in comp_ids if cid in text}
-        for nm, cid in name_to_id.items():
-            if nm in text_lower:
-                ids_found.add(cid)
-        for tok, cid in tech_to_id.items():
-            if tok in text_lower:
-                ids_found.add(cid)
-        res_components.append(ids_found)
-    for i, row in enumerate(matrix):
-        for j, w in enumerate(row):
-            if i >= j or w < COUPLING_SIGNIFICANT:
-                continue
-            shared = res_components[i] | res_components[j] if i < len(res_components) and j < len(res_components) else set()
-            for cid in shared:
-                degree[cid] += w
     total = sum(degree.values())
-    # Average undirected degree: sum_of_degrees / N (sum_of_degrees = 2|E| for plain graphs).
     return round(total / len(components), 3)
 
 
-def compute_P(state: dict) -> float:
-    arch = state.get("naive_architecture") or {}
-    p = P_BASELINE
-    p_assumptions = min(P_ASSUMPTION_CAP, P_PER_ASSUMPTION * len(arch.get("assumptions") or []))
-    p_reg_safety_count = sum(
-        1 for r in (state.get("residue_stack") or [])
-        if r.get("source_pattern") in REGULATORY_PATTERNS | SAFETY_PATTERNS
-    )
-    p_reg_safety = min(P_REG_SAFETY_CAP, P_PER_REG_SAFETY_RESIDUE * p_reg_safety_count)
-    p_focus = min(P_FOCUS_CAP, P_PER_FOCUS * len(state.get("focus") or []))
-    return round(min(1.0, p + p_assumptions + p_reg_safety + p_focus), 3)
+def significant_coupling_count(state: dict) -> int:
+    matrix = ((state.get("contagion") or {}).get("coupling_matrix")) or []
+    count = 0
+    for i, row in enumerate(matrix):
+        for j, w in enumerate(row):
+            if i < j and float(w) >= COUPLING_SIGNIFICANT:
+                count += 1
+    return count
 
 
-def classify(N: int, K: float, P: float) -> str:
-    if N < 4:
-        return "indeterminate — too few components"
-    if K < K_FROZEN_MAX:
-        return "frozen"
-    if K > K_CHAOTIC_MIN or P < P_CHAOTIC_MAX:
-        return "chaotic"
-    if K_FROZEN_MAX <= K <= K_CHAOTIC_MIN and P >= P_CHAOTIC_MAX:
-        return "edge"
-    return "edge"
-
-
-def deltas_for(regime: str, state: dict, K: float, P: float) -> list[dict]:
-    out: list[dict] = []
-    if regime.startswith("indeterminate"):
-        return out
+def build_diagnostics(state: dict) -> dict:
     contagion = state.get("contagion") or {}
-    if regime == "frozen":
-        out.append({
-            "action": "Add a circuit_breaker_fallback_cache at the most-loaded read path",
-            "expected_NKP_shift": "K +0.3 to +0.6, P unchanged",
+    coverage = contagion.get("stressor_coverage") or {}
+    residue_load = contagion.get("residue_load") or {}
+    uncovered = list(contagion.get("uncovered_stressors") or [
+        sid for sid, c in coverage.items() if c == 0
+    ])
+    orphans = list(contagion.get("orphan_residues") or [])
+    loads = list(residue_load.values())
+    cover_vals = list(coverage.values())
+    holdout = contagion.get("holdout")
+    diagnostics = {
+        "naive_edge_count": len((state.get("naive_architecture") or {}).get("edges") or []),
+        "assumption_count": len((state.get("naive_architecture") or {}).get("assumptions") or []),
+        "stressor_count": len(state.get("stressors") or []),
+        "residue_count": len(state.get("residue_stack") or []),
+        "uncovered_stressors": uncovered,
+        "uncovered_count": len(uncovered),
+        "orphan_residues": orphans,
+        "max_residue_load": max(loads) if loads else 0,
+        "mean_stressor_coverage": round(sum(cover_vals) / len(cover_vals), 3) if cover_vals else 0.0,
+        "significant_coupling_count": significant_coupling_count(state),
+    }
+    if holdout:
+        diagnostics["holdout_uncovered"] = list(holdout.get("uncovered") or [])
+        diagnostics["holdout_covered_count"] = int(holdout.get("covered_count") or 0)
+        diagnostics["holdout_count"] = int(holdout.get("holdout_count") or 0)
+    return diagnostics
+
+
+def diagnostic_prompts(diagnostics: dict) -> list[dict]:
+    """Reflection prompts grounded in the diagnostics. Not auto-applied deltas."""
+    prompts: list[dict] = []
+    uncovered = diagnostics.get("uncovered_stressors") or []
+    if uncovered:
+        prompts.append({
+            "action": (
+                "Uncovered stressors remain: "
+                + ", ".join(uncovered)
+                + ". Decide whether each is out of scope, needs a residue, or reveals a missing assumption."
+            ),
+            "kind": "coverage_gap",
         })
-        out.append({
-            "action": "Add a read_only_degraded_mode for the write-critical surface that has no fallback today",
-            "expected_NKP_shift": "K +0.2 to +0.5, P unchanged",
+    holdout_uncovered = diagnostics.get("holdout_uncovered") or []
+    if holdout_uncovered:
+        prompts.append({
+            "action": (
+                "Hold-out stressors with no residue coverage: "
+                + ", ".join(holdout_uncovered)
+                + ". The residue stack did not cover these unseen stressors."
+            ),
+            "kind": "holdout_gap",
         })
-        out.append({
-            "action": "Add a bulkhead if any tenant or downstream can starve the cluster",
-            "expected_NKP_shift": "K +0.2 to +0.4, P +0.04",
+    if diagnostics.get("orphan_residues"):
+        prompts.append({
+            "action": "Orphan residues remain: " + ", ".join(diagnostics["orphan_residues"])
+            + ". Challenge or retire theatre residues.",
+            "kind": "orphan",
         })
-    elif regime == "chaotic":
-        # surface the top brittleness pair if available
-        ranked = contagion.get("brittleness_rank") or []
-        if ranked:
-            top = ranked[0]
-            out.append({
-                "action": f"Decouple {top['residue_id']} from its most-coupled neighbour (see brittleness_rank)",
-                "expected_NKP_shift": "K -0.5 to -1.0",
-            })
-        out.append({
-            "action": "Add tenant_isolated_blast_radius if a tenant defect can contaminate other tenants",
-            "expected_NKP_shift": "K -0.3, P +0.04",
+    if diagnostics.get("max_residue_load", 0) >= 4:
+        prompts.append({
+            "action": (
+                f"A residue carries {diagnostics['max_residue_load']} stressors. "
+                "Ask what happens to the business if that residue fails."
+            ),
+            "kind": "load",
         })
-        out.append({
-            "action": "Add audit_log_immutability if chaos is partly driven by a lack of investigability",
-            "expected_NKP_shift": "K unchanged, P +0.05",
-        })
-    return out
+    return prompts
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="Estimate NKP / criticality regime")
+    p = argparse.ArgumentParser(description="Compute descriptive graph and coverage diagnostics")
     p.add_argument("--in", dest="in_", default="-", help="path to state.json or '-'")
     p.add_argument("--out", default="-", help="path to write updated state.json or '-'")
     args = p.parse_args(argv)
@@ -187,28 +133,20 @@ def main(argv: list[str] | None = None) -> int:
     else:
         state = json.loads(sys.stdin.read())
 
-    n_stressors = len(state.get("stressors") or [])
-    n_residues = len(state.get("residue_stack") or [])
-
-    if n_stressors < MIN_STRESSORS or n_residues < MIN_RESIDUES:
-        regime = f"indeterminate — need more data (have {n_stressors} stressors, {n_residues} residues; need {MIN_STRESSORS} and {MIN_RESIDUES})"
-        N = compute_N(state)
-        K = compute_K(state)
-        P = compute_P(state)
-        deltas = []
-    else:
-        N = compute_N(state)
-        K = compute_K(state)
-        P = compute_P(state)
-        regime = classify(N, K, P)
-        deltas = deltas_for(regime, state, K, P)
+    N = compute_N(state)
+    K = compute_K(state)
+    diagnostics = build_diagnostics(state)
+    prompts = diagnostic_prompts(diagnostics)
 
     state["criticality"] = {
         "N": N,
         "K": K,
-        "P": P,
-        "regime": regime,
-        "deltas": deltas,
+        "diagnostics": diagnostics,
+        "prompts": prompts,
+        "notes": (
+            "Descriptive graph and coverage metrics for this snapshot. "
+            "They do not certify a regime or replace architectural judgement."
+        ),
     }
 
     text = json.dumps(state, indent=2) + "\n"
@@ -216,7 +154,11 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write(text)
     else:
         Path(args.out).write_text(text, encoding="utf-8")
-    print(f"criticality: N={N} K={K} P={P} regime={regime!r} deltas={len(deltas)}", file=sys.stderr)
+    print(
+        f"diagnostics: N={N} K={K} uncovered={diagnostics['uncovered_count']} "
+        f"orphans={len(diagnostics['orphan_residues'])} prompts={len(prompts)}",
+        file=sys.stderr,
+    )
     return 0
 
 

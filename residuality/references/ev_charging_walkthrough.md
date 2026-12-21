@@ -3,7 +3,7 @@
 This is the canonical worked example. It mirrors the EV charging case study from Barry O'Reilly's GOTO Copenhagen 2025 talk (the EV section starts ~29:06 and contagion ~38:39). Use this file as:
 
 1. A learning artefact when first onboarding to the skill.
-2. A **gold reference**: when the verification script runs the skill end-to-end against the same inputs, it should produce a report whose residues, hotspots, and criticality regime match the ones below within reasonable variance.
+2. A **gold reference**: when the deterministic scripts run against `tests/fixtures/ev_charging.json`, the residues, uncovered stressors, hotspots, and diagnostics below must match.
 
 ## Project context
 
@@ -101,21 +101,27 @@ A pan-European EV charging network operator. Owns physical charge points at supe
 | S31 | environmental | Snow covers the screen and QR | 4 | Driver can't see anything; can't initiate; abandons |
 | S32 | human | Driver is visually impaired; QR-scan UX impossible | 4 | Cannot use product; ADA / accessibility risk |
 
-Diversity check: regulatory 4, market 1, tech 6, human 4, adversarial 6, environmental 5, supply-chain 3, scale 4, time 2. **All floors met.** Black-swans (novelty 5): S03, S05. Sub-five-novelty stressors fill the rest. Average novelty ≈ 3.3.
+Diversity diagnostics: regulatory 3, market 1, tech 5, human 4, adversarial 5, environmental 5, supply-chain 3, scale 4, time 2. **All category floors met.** Novelty-5 labels: S03, S05. Average self-assigned novelty ≈ 3.3. The checker reports the novelty-5 count as a descriptive note, not a pass/fail certificate.
 
-> **Note** that the gold list has only 2 novelty-5 stressors (S03, S05) — slightly below the ≥3 floor; in a real run the brainstorm prompt would push for one more. The diversity checker would surface this, and the user could either accept (justified by domain) or generate an additional black-swan.
+## Train / hold-out split
+
+Hold-out stressors (withheld from residue derivation; scored after the stack is frozen):
+
+`S10, S16, S17, S20, S21, S24, S28`
+
+Train stressors: every other id in the fixture. The gold fixture records this split in `stressor_split`.
 
 ## Per-stressor attractors and residues (representative subset)
 
-(Showing 12 representative pairs; the full run produces all 32.)
+(Showing representative train-set pairs. Hold-out stressors are not given residues in this gold fixture.)
 
 | stressor | attractor (1 line) | residue (id, name) | source pattern |
 |---|---|---|---|
 | S01 cloud outage | drivers stranded; defection to competitor | R01 Local autonomy: charger holds last-known auth + per-charger budget for N hours | `local_autonomy` |
-| S02 QR peeled | driver can't initiate; abandons | R02 Camera + ALPR fallback identity: secondary identity channel | `alpr_camera_fallback_identity` |
-| S03 meat in port | port locked indefinitely | R03 Unlock redundancy: secondary release path with attendant override + audit | `unlock_redundancy` |
-| S04 per-minute billing mandated | full re-architecture pressure | R04 Dual-dimension session log + parameterised billing | `per_minute_billing_path` |
-| S05 cellular tampering | mid-session telemetry lost; can't bill | R05 Session observability with periodic signed receipts; flag gaps | `charge_session_observability` |
+| S02 QR peeled | driver can't initiate; abandons | R02 Camera + ALPR fallback identity: secondary identity channel | (EV-specific) |
+| S03 meat in port | port locked indefinitely | R03 Unlock redundancy: secondary release path with attendant override + audit | (EV-specific) |
+| S04 per-minute billing mandated | full re-architecture pressure | R04 Dual-dimension session log + parameterised billing | (EV-specific) |
+| S05 cellular tampering | mid-session telemetry lost; can't bill | R05 Session observability with periodic signed receipts; flag gaps | (EV-specific) |
 | S06 Stripe down | cannot authorise; drivers stranded | R06 Outbox + async reconciliation: charge intent stored, settled when Stripe returns | `outbox_with_async_reconciliation` |
 | S07 cell outage at site | charger isolated | (covered by R01) | `local_autonomy` |
 | S09 firmware brick | single charger dead | R07 Progressive rollout: deploy firmware to 1% → 10% → 100% with auto-abort | `progressive_rollout` |
@@ -123,23 +129,23 @@ Diversity check: regulatory 4, market 1, tech 6, human 4, adversarial 6, environ
 | S12 holiday peak | unlock queue grows; tail latency blows SLO | R09 Backpressure on unlock requests; surface "wait 30s" UX | `backpressure` |
 | S13 booking bots | real drivers locked out | R10 Idempotent reservations with abuse signals; cancel after no-show | `idempotent_replay` (with signal layer) |
 | S14 GDPR mid-session | data being erased while we still need it | R11 Session events sealed at start; deletion deferred to post-settlement window | `event_sourcing_audit_trail` |
-| S19 ICE blocking | bay unavailable; we don't know | R12 Camera-based occupancy sensing → expose via availability API | `alpr_camera_fallback_identity` (extended) |
-| S22 DST | ambiguous timestamps | R13 Always store wall-clock + UTC + timezone-id on session events | `audit_log_immutability` |
+| S19 ICE blocking | bay unavailable; we don't know | R12 Camera-based occupancy sensing → expose via availability API | (EV-specific) |
+| S22 DST | ambiguous timestamps | (covered by R05) | — |
 | S23 webhook flood | duplicate charges | R14 Idempotent Stripe receipt processing keyed on event id | `idempotent_replay` |
 | S26 availability API mandate | regulatory deadline | R15 Public read-API derived from internal session/availability state | (novel — no library pattern) |
 | S27 dispute | no proof | (covered by R05 + R11 + R13) | — |
-| S29 card-renewal Tuesday | rate-limited; sessions fail | R16 Backoff + jitter on bulk renewals; pre-warm before peak | `backpressure` |
+| S29 card-renewal Tuesday | rate-limited; sessions fail | (covered by R06 + R09) | — |
 
 ## Residue stack (after dedupe)
 
-The 32 stressors collapse to ~14 deduped residues:
+The train stressors collapse to 14 deduped residues:
 
 1. R01 — Local autonomy (covers S01, S07, S15)
 2. R02 — Camera/ALPR fallback identity (covers S02, S08, S30, S31, S32)
 3. R03 — Unlock redundancy (covers S03)
 4. R04 — Per-minute billing path (covers S04)
-5. R05 — Charge-session observability (covers S05, S22, S27, partial S11)
-6. R06 — Outbox + async reconciliation (covers S06, S23, S29, partial S17)
+5. R05 — Charge-session observability (covers S05, S22, S27)
+6. R06 — Outbox + async reconciliation (covers S06, S23, S29)
 7. R07 — Progressive rollout (covers S09, S25)
 8. R08 — Per-tenant quota + adversarial signals (covers S11, S13, S18)
 9. R09 — Backpressure (covers S12, S29)
@@ -149,45 +155,52 @@ The 32 stressors collapse to ~14 deduped residues:
 13. R14 — Idempotent webhook processing (covers S23)
 14. R15 — Public availability API (covers S26)
 
-Residue load (top 3):
+Residue load (from the fixture, after dedupe):
 - R02 ALPR fallback: 5 stressors
-- R06 Outbox + async reconciliation: 4 stressors
-- R05 Session observability: 4 stressors
+- R01, R05, R06, R08: 3 stressors each
 
-## Contagion (key findings)
+Uncovered stressors (coverage 0): S10, S16, S17, S20, S21, S24, S28. These are also the hold-out set. The frozen stack covers 0/7 hold-out stressors.
 
-**3-bullet narrative:**
-- **Most-loaded residue:** R02 (ALPR fallback) addresses 5 stressors; if its image-recognition accuracy drops, all five surfaces degrade together.
-- **Most brittle coupling:** R06 (outbox) ↔ R14 (idempotent webhook) — both rely on Stripe event semantics; a Stripe API change breaks both at once.
-- **Lowest-coverage stressor:** S04 (per-minute billing) — only R04 addresses it; if R04's parameterisation is incomplete, no fallback exists.
+## Contagion (script output on the gold fixture)
 
-**Hotspots:** R02, R06, R05 (top quartile by load × brittleness).
+The fixture ships with empty `couplings[]`, so coupling comes from the shared-stressor heuristic only.
+
+**Narrative:**
+- **Most-loaded residue:** R02 (ALPR fallback) addresses 5 stressors.
+- **Most brittle coupling:** R06 (outbox) → R09 (backpressure); both touch S29.
+- **Uncovered stressors:** 7 (S10, S16, S17, S20, S21, S24, S28).
+
+**Hotspots** (top quartile by each residue's own load × brittleness): R06, R05, R08.
 
 **Brittleness rank (top 5):**
-1. R06 ↔ R14 (Stripe event semantics shared)
-2. R01 ↔ R03 (both rely on charger-side state surviving cell outage)
-3. R02 ↔ R12 (both depend on the same camera hardware)
-4. R09 ↔ R16 (both forms of backpressure share the same throttle bucket — risk of double-counting)
-5. R08 ↔ R10 (both rely on the same anomaly signal source)
+1. R06 (load=3, top coupling → R09)
+2. R05 (load=3, top coupling → R11)
+3. R08 (load=3, top coupling → R10)
+4. R09 (load=2, top coupling → R06)
+5. R11 (load=2, top coupling → R05)
 
-## Criticality
+S29 is covered by 2 residues (R06 and R09). Other covered stressors are covered by 1. Coverage is an unclamped residue count.
+
+## Graph and coverage diagnostics
 
 - **N** = 11 components
-- **K** ≈ 2.8 (after residues; before, K ≈ 1.6 = frozen)
-- **P** ≈ 0.34 (regulatory residues + stated assumptions push it up)
-- **Regime: edge of chaos** — adaptive, but R02 and R06 are doing too much. One incident in either has wide blast radius.
+- **K** = 1.455 (average undirected degree of the 8 naive edges)
+- Uncovered count = 7
+- Hold-out coverage = 0/7
+- Max residue load = 5
+- No regime label
 
-**Suggested deltas:**
-- Decouple R02 and R12 by allowing the camera channel to be served by either of two camera SKUs (raise N by 1, slightly reduce K on the camera node).
-- Introduce a thin abstraction between Stripe and the outbox so a Stripe contract change only forces R14 changes, not R06.
+These numbers describe the snapshot. They are not a certificate.
 
 ## What this gold reference is for
 
-The verification step in `workflow_analyze.md` (and the test plan in the project plan) should run the skill end-to-end with the same naive architecture and expect:
+`tests/test_ev_charging_e2e.py` runs dedupe → contagion → diagnostics → render on `tests/fixtures/ev_charging.json` and expects:
 
 - All 9 stressor categories met.
-- ALPR fallback, per-minute billing, circuit-breakers / local autonomy, charge-session observability, unlock redundancy, async-reconciliation outbox **all** appear in the residue stack.
-- ALPR fallback, outbox, and observability appear in `hotspots[]`.
-- Criticality regime is `edge`, with N in 8-14 and K in 2-4.
+- ALPR fallback, per-minute billing, local autonomy, charge-session observability, unlock redundancy, async-reconciliation outbox **all** appear in the residue stack.
+- Uncovered / hold-out stressors: S10, S16, S17, S20, S21, S24, S28.
+- Hotspots: R06, R05, R08.
+- N=11, K=1.455.
+- The report lists uncovered stressors and does not emit a regime verdict.
 
-If a real run misses any of these, investigate before declaring success.
+If a script run misses any of these, investigate before declaring success.

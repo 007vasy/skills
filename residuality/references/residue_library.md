@@ -1,8 +1,12 @@
 # Residue library
 
-A library of named, minimal residue patterns. **Reach for one of these before inventing.** Each entry has a stable `id` (used as `source_pattern` in the state file), a one-line intent, applicability hints, the minimal-form description, what it commonly *does not* do, an estimated cost band, and typical contagion neighbours (other residues it tends to share components or assumptions with).
+A library of named, minimal residue patterns. **Optional prompts for reflection, not a catalogue to match first.** Derive residues from this system's stressors, attractors, and confirmed stack. If a library entry happens to fit after that thinking, you may record its `id` as `source_pattern`. Do not start from the library and hunt for a fit.
 
-If a residue you need is not in this library, you may add a novel one — but it must still be minimal, cite a `user_stack_facts` entry, and address ≥1 stressor.
+Each entry has a stable `id`, a one-line intent, applicability hints, the minimal-form description, what it commonly *does not* do, an estimated cost band, and typical contagion neighbours.
+
+Domain-specific residues (identity hardware, billing dimensions, actuator unlock paths) belong in the analysis of that system. They are not generic library items.
+
+If no library entry fits, write a novel residue. It must still be minimal, cite a `user_stack_facts` entry, and address ≥1 stressor.
 
 ## Format
 
@@ -100,43 +104,11 @@ If a residue you need is not in this library, you may add a novel one — but it
 
 ### `local_autonomy` — Local autonomy with eventual sync
 - Intent: Keep edge devices working when the central control plane is unreachable.
-- Applies when: Devices in the field with intermittent connectivity (chargers, kiosks, on-prem agents).
+- Applies when: Devices in the field with intermittent connectivity (kiosks, on-prem agents, field controllers).
 - Minimal form: Edge holds enough state and policy to operate alone for N hours; syncs deltas when connectivity returns; conflict resolution policy is explicit.
 - Does NOT: Eliminate the central plane.
 - Cost: high
 - Common couplings: `outbox_with_async_reconciliation`, `read_only_degraded_mode`
-
-### `alpr_camera_fallback_identity` — Camera / ALPR fallback identity
-- Intent: Authenticate / identify when the primary channel (QR code, app, key fob) is unavailable.
-- Applies when: Physical kiosks where the primary identity channel can vandalise, peel off, or be unavailable to the user.
-- Minimal form: Add a secondary identity channel (camera + plate recognition, NFC, attendant override) that triggers a slower path with a manual reconciliation step.
-- Does NOT: Replace the primary channel.
-- Cost: med
-- Common couplings: `event_sourcing_audit_trail`, `unlock_redundancy`
-
-### `unlock_redundancy` — Unlock redundancy
-- Intent: Survive a single point of failure in the unlock / dispense / actuation path.
-- Applies when: Physical actuators (charger cable release, locker, gate) where a single firmware/hardware path failure strands users.
-- Minimal form: Two independent unlock paths (e.g., normal cloud-driven + local NFC fallback + attendant remote override). Audit logs every override.
-- Does NOT: Replace the firmware.
-- Cost: med
-- Common couplings: `local_autonomy`, `event_sourcing_audit_trail`
-
-### `per_minute_billing_path` — Alternative billing path
-- Intent: Survive a regulator or market change that mandates a different billing model.
-- Applies when: Billing currently uses a single dimension (per-kWh, per-token, per-call) and external pressure may require another (per-minute, per-session, per-user-flat).
-- Minimal form: Record both dimensions on every transaction; switch the billed dimension via configuration. Reconciliation tooling for transitions.
-- Does NOT: Build a full billing engine if the existing one can be parameterised.
-- Cost: med
-- Common couplings: `event_sourcing_audit_trail`, `outbox_with_async_reconciliation`
-
-### `charge_session_observability` — Domain-event observability
-- Intent: Investigate disputes and abuse without re-instrumenting under pressure.
-- Applies when: Long-lived business processes (charge sessions, multi-step transactions, user journeys) where partial failures are common.
-- Minimal form: Emit structured domain events at every state transition with stable IDs; retain for the dispute window; correlate across services.
-- Does NOT: Replace operational metrics or traces.
-- Cost: low
-- Common couplings: `event_sourcing_audit_trail`, `alpr_camera_fallback_identity`
 
 ### `feature_flag_kill_switch` — Feature flag kill switch
 - Intent: Disable a misbehaving code path without a deploy.
@@ -172,7 +144,7 @@ If a residue you need is not in this library, you may add a novel one — but it
 
 ### `manual_override_with_review` — Manual override with mandatory review
 - Intent: Allow a human to break the rules in a true emergency without making "break the rules" the norm.
-- Applies when: Any policy-enforced flow that may need exception handling (refunds, account reactivations, charger force-unlock).
+- Applies when: Any policy-enforced flow that may need exception handling (refunds, account reactivations, emergency overrides).
 - Minimal form: A break-glass UI guarded by 2-person approval and a mandatory post-hoc review queue.
 - Does NOT: Replace the policy itself.
 - Cost: low

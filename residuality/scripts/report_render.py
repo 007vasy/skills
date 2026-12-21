@@ -63,7 +63,7 @@ def render_mermaid(state: dict, after: bool, hotspots_ids: set[str]) -> str:
 
     for e in edges:
         arrow = EDGE_ARROW.get(e.get("kind", "sync"), "-->")
-        note = (e.get("notes") or "").replace('"', "'")
+        note = (e.get("notes") or "").replace('"', "'").replace("|", "/")
         if note:
             lines.append(f"    {e['from']} {arrow}|{note}| {e['to']}")
         else:
@@ -89,7 +89,7 @@ def render_mermaid(state: dict, after: bool, hotspots_ids: set[str]) -> str:
             ]).lower()
             ids: set[str] = set()
             for cid in comp_ids:
-                if cid in text:
+                if cid.lower() in text:
                     ids.add(cid)
             for nm, cid in name_to_id.items():
                 if nm in text:
@@ -177,6 +177,8 @@ def render_residue_stack(residues: list[dict]) -> str:
         if r.get("estimated_cost"):
             cost_flag = " ⚠ high-cost residue — re-check minimality" if r["estimated_cost"] == "high" else ""
             out.append(f"- **Estimated cost:** {r['estimated_cost']}{cost_flag}")
+        if r.get("assumption_expiry"):
+            out.append(f"- **Assumption expiry:** {r['assumption_expiry']}")
         if r.get("merge_log"):
             merges = ", ".join(f"{m['dropped_id']} (sim {m['similarity']})" for m in r["merge_log"])
             out.append(f"- **Merged from:** {merges}")
@@ -211,17 +213,19 @@ def render_contagion_narrative(state: dict) -> str:
     else:
         mb = "- _Most brittle coupling: n/a_"
 
-    # lowest-coverage stressor
-    if coverage:
-        zeros = [sid for sid, v in coverage.items() if v == 0]
-        if zeros:
-            sid = zeros[0]
-            sname = next((s["name"] for s in stressors if s["id"] == sid), sid)
-            lc = f"- **Lowest-coverage stressor:** {sid} ({sname}) — no residue addresses it ({len(zeros)} stressors uncovered)."
-        else:
-            sid, v = min(coverage.items(), key=lambda kv: kv[1])
-            sname = next((s["name"] for s in stressors if s["id"] == sid), sid)
-            lc = f"- **Lowest-coverage stressor:** {sid} ({sname}) at coverage {v}."
+    # lowest-coverage / uncovered stressors
+    uncovered = contagion.get("uncovered_stressors") or [sid for sid, v in coverage.items() if v == 0]
+    if uncovered:
+        sid = uncovered[0]
+        sname = next((s["name"] for s in stressors if s["id"] == sid), sid)
+        lc = (
+            f"- **Uncovered stressors:** {len(uncovered)} have no residue "
+            f"({', '.join(uncovered)}). First: {sid} ({sname})."
+        )
+    elif coverage:
+        sid, v = min(coverage.items(), key=lambda kv: kv[1])
+        sname = next((s["name"] for s in stressors if s["id"] == sid), sid)
+        lc = f"- **Lowest-coverage stressor:** {sid} ({sname}) covered by {v} residue(s)."
     else:
         lc = "- _Lowest-coverage stressor: n/a_"
     return "\n".join([ml, mb, lc])
@@ -250,7 +254,7 @@ def render_coverage_low(coverage: dict, stressors: list[dict]) -> str:
         return "_(none)_"
     lo = sorted(coverage.items(), key=lambda kv: kv[1])[:5]
     s_by_id = {s["id"]: s["name"] for s in stressors}
-    return "\n".join(f"- {sid} ({s_by_id.get(sid,'')}): coverage {v}" for sid, v in lo)
+    return "\n".join(f"- {sid} ({s_by_id.get(sid,'')}): covered by {v} residue(s)" for sid, v in lo)
 
 
 def render_exec_summary(state: dict) -> str:
@@ -275,8 +279,24 @@ def render_exec_summary(state: dict) -> str:
     else:
         first = f"- **Most-loaded residue:** {top_rid} {top_name} addresses {top_n} stressors."
         second = "- **Most brittle coupling:** _none scored_."
-    third = f"- **Criticality:** {crit.get('regime','indeterminate')} (N={crit.get('N','?')}, K={crit.get('K','?')}, P={crit.get('P','?')})."
-    return "\n".join([first, second, third])
+    uncovered = contagion.get("uncovered_stressors") or [
+        sid for sid, v in (contagion.get("stressor_coverage") or {}).items() if v == 0
+    ]
+    if uncovered:
+        third = f"- **Uncovered stressors:** {len(uncovered)} ({', '.join(uncovered)})."
+    else:
+        third = "- **Uncovered stressors:** none in this snapshot."
+    fourth = f"- **Graph snapshot:** N={crit.get('N','?')}, K={crit.get('K','?')} (descriptive; not a regime verdict)."
+    holdout = contagion.get("holdout") or {}
+    lines = [first, second, third, fourth]
+    if holdout:
+        hu = holdout.get("uncovered") or []
+        lines.append(
+            f"- **Hold-out:** {holdout.get('covered_count', 0)}/{holdout.get('holdout_count', 0)} "
+            f"unseen stressors covered"
+            + (f"; uncovered: {', '.join(hu)}." if hu else ".")
+        )
+    return "\n".join(lines)
 
 
 def render_run_log_diff(state: dict) -> str:
@@ -293,15 +313,44 @@ def render_run_log_diff(state: dict) -> str:
     )
 
 
+def render_diagnostics(crit: dict) -> str:
+    diagnostics = (crit or {}).get("diagnostics") or {}
+    if not diagnostics:
+        return PLACEHOLDER.format(step=6)
+    lines = [
+        f"- Uncovered stressors: {diagnostics.get('uncovered_count', '?')} "
+        f"({', '.join(diagnostics.get('uncovered_stressors') or []) or 'none'})",
+        f"- Orphan residues: {', '.join(diagnostics.get('orphan_residues') or []) or 'none'}",
+        f"- Max residue load: {diagnostics.get('max_residue_load', '?')}",
+        f"- Mean stressor coverage: {diagnostics.get('mean_stressor_coverage', '?')}",
+        f"- Significant residue couplings (≥0.5): {diagnostics.get('significant_coupling_count', '?')}",
+        f"- Assumptions recorded: {diagnostics.get('assumption_count', '?')}",
+    ]
+    if diagnostics.get("holdout_count"):
+        hu = diagnostics.get("holdout_uncovered") or []
+        lines.append(
+            f"- Hold-out coverage: {diagnostics.get('holdout_covered_count', 0)}/"
+            f"{diagnostics.get('holdout_count')} "
+            f"(uncovered: {', '.join(hu) or 'none'})"
+        )
+    notes = (crit or {}).get("notes")
+    if notes:
+        lines.append(f"- {notes}")
+    return "\n".join(lines)
+
+
 def render_deltas_section(crit: dict) -> str:
-    deltas = (crit or {}).get("deltas") or []
-    if not deltas:
-        if (crit or {}).get("regime") == "edge":
-            return "_Regime is edge of chaos — no deltas required._"
-        return "_(no deltas suggested)_"
-    out = ["**Suggested deltas (not auto-applied):**"]
-    for d in deltas:
-        out.append(f"- {d.get('action','')} ({d.get('expected_NKP_shift','')})")
+    prompts = (crit or {}).get("prompts") or (crit or {}).get("deltas") or []
+    if not prompts:
+        return (
+            "_No diagnostic prompts from this snapshot. "
+            "That is not a certificate that the architecture is finished._"
+        )
+    out = ["**Diagnostic prompts (not auto-applied; judgement stays with the architect):**"]
+    for d in prompts:
+        extra = d.get("expected_NKP_shift") or d.get("kind") or ""
+        suffix = f" ({extra})" if extra else ""
+        out.append(f"- {d.get('action','')}{suffix}")
     return "\n".join(out)
 
 
@@ -383,8 +432,7 @@ def render_report(state: dict, out_dir: Path) -> dict:
         "{{mermaid_after}}": mermaid_after,
         "{{N}}": str(crit.get("N", "?")),
         "{{K}}": str(crit.get("K", "?")),
-        "{{P}}": str(crit.get("P", "?")),
-        "{{regime}}": crit.get("regime", "indeterminate"),
+        "{{diagnostics}}": render_diagnostics(crit),
         "{{deltas_section}}": render_deltas_section(crit),
         "{{open_questions_list}}": render_list(state.get("open_questions") or []),
         "{{mermaid_before_path}}": str(mb_path),
@@ -408,6 +456,8 @@ def render_report(state: dict, out_dir: Path) -> dict:
         "residue_stack_count": len(residues),
         "hotspots": hotspots,
         "orphan_residues": contagion.get("orphan_residues") or [],
+        "uncovered_stressors": contagion.get("uncovered_stressors") or [],
+        "holdout": contagion.get("holdout"),
         "stressor_coverage_low": dict(sorted((contagion.get("stressor_coverage") or {}).items(), key=lambda kv: kv[1])[:5]),
     }
     summary_path = out_dir / "summary.json"
