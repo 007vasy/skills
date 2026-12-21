@@ -3,13 +3,16 @@
 
 Reads a residuality state JSON. Computes:
   - incidence:           binary matrix, rows = residue_stack, cols = stressors
-  - stressor_coverage:   per-stressor count of residues addressing it / 1
+  - stressor_coverage:   per-stressor count of residues addressing it (unclamped)
+  - uncovered_stressors: stressor ids with coverage 0
   - residue_load:        per-residue count of stressors addressed
   - coupling_matrix:     residue x residue, from contagion.couplings + shared
                          applies_to_stressors heuristic
   - brittleness_rank:    top entries scored by load * average outgoing coupling
   - hotspots:            top-quartile residues by load * brittleness, max 5
   - orphan_residues:     residues with empty applies_to_stressors
+  - holdout:             if stressor_split.holdout is present, coverage of those
+                         stressors against the frozen residue stack
 
 Writes the result back into state.contagion. The user-supplied couplings array
 in state.contagion.couplings is preserved (it is the input).
@@ -79,10 +82,28 @@ def percentile(values: list[float], pct: float) -> float:
     return sorted_vals[f] + (sorted_vals[c] - sorted_vals[f]) * (k - f)
 
 
+def holdout_report(state: dict, coverage: dict[str, float]) -> dict | None:
+    split = state.get("stressor_split") or {}
+    holdout_ids = list(split.get("holdout") or [])
+    if not holdout_ids:
+        return None
+    covered = [sid for sid in holdout_ids if coverage.get(sid, 0) > 0]
+    uncovered = [sid for sid in holdout_ids if coverage.get(sid, 0) == 0]
+    return {
+        "stressor_ids": holdout_ids,
+        "covered": covered,
+        "uncovered": uncovered,
+        "covered_count": len(covered),
+        "holdout_count": len(holdout_ids),
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Build contagion matrix")
     p.add_argument("--in", dest="in_", default="-", help="path to state.json or '-'")
     p.add_argument("--out", default="-", help="path to write updated state.json or '-'")
+    p.add_argument("--strict", action="store_true",
+                   help="exit non-zero if orphan residues or uncovered stressors remain")
     args = p.parse_args(argv)
 
     if args.in_ and args.in_ != "-":
@@ -106,14 +127,17 @@ def main(argv: list[str] | None = None) -> int:
     if stressors:
         stressor_coverage_counts = [sum(row[j] for row in incidence) for j in range(len(stressors))]
         stressor_coverage = {
-            stressors[j]["id"]: round(min(1.0, c / 1.0), 3)
+            stressors[j]["id"]: int(c)
             for j, c in enumerate(stressor_coverage_counts)
         }
     else:
         stressor_coverage = {}
 
-    # brittleness: load * avg outgoing coupling
+    uncovered_stressors = [sid for sid, c in stressor_coverage.items() if c == 0]
+
+    # brittleness: load * avg outgoing coupling, keyed by residue id
     brittleness = []
+    brittleness_by_id: dict[str, dict] = {}
     for i, r in enumerate(residues):
         avg_coupling = sum(coupling_matrix[i]) / max(1, len(residues) - 1)
         score = round(residue_load[r["id"]] * avg_coupling, 4)
@@ -122,14 +146,15 @@ def main(argv: list[str] | None = None) -> int:
             top_neighbour_idx = max(range(len(residues)), key=lambda j: coupling_matrix[i][j] if j != i else -1)
             top_neighbour = residues[top_neighbour_idx]["id"]
             why = f"load={residue_load[r['id']]}, top coupling -> {top_neighbour} ({round(coupling_matrix[i][top_neighbour_idx],2)})"
-        brittleness.append({"residue_id": r["id"], "score": score, "why": why})
-    brittleness.sort(key=lambda x: x["score"], reverse=True)
-    brittleness_rank = brittleness[:5]
+        entry = {"residue_id": r["id"], "score": score, "why": why}
+        brittleness.append(entry)
+        brittleness_by_id[r["id"]] = entry
+    brittleness_rank = sorted(brittleness, key=lambda x: x["score"], reverse=True)[:5]
 
-    # hotspots: top-quartile by load * brittleness score
+    # hotspots: top-quartile by load * this residue's own brittleness score
     combined_scores = [
-        (r["id"], residue_load[r["id"]] * b["score"])
-        for r, b in zip(residues, brittleness)
+        (r["id"], residue_load[r["id"]] * brittleness_by_id[r["id"]]["score"])
+        for r in residues
     ]
     combined_scores_only = [s for _, s in combined_scores if s > 0]
     threshold = percentile(combined_scores_only, 75) if combined_scores_only else 0
@@ -138,33 +163,48 @@ def main(argv: list[str] | None = None) -> int:
         if score >= threshold and score > 0:
             hotspots.append({
                 "residue_id": rid,
-                "reason": f"load*brittleness={round(score,3)} >= 75th percentile ({round(threshold,3)})"
+                "score": round(score, 4),
+                "reason": f"load*brittleness={round(score,3)} >= 75th percentile ({round(threshold,3)})",
             })
-    hotspots.sort(key=lambda h: h["reason"], reverse=True)
+    hotspots.sort(key=lambda h: h["score"], reverse=True)
     hotspots = hotspots[:5]
 
     orphan_residues = [r["id"] for r in residues if not (r.get("applies_to_stressors") or [])]
+    holdout = holdout_report(state, stressor_coverage)
 
     state["contagion"] = {
         "couplings": couplings,
         "incidence": incidence,
         "stressor_coverage": stressor_coverage,
+        "uncovered_stressors": uncovered_stressors,
         "residue_load": residue_load,
         "coupling_matrix": [[round(v, 3) for v in row] for row in coupling_matrix],
         "brittleness_rank": brittleness_rank,
         "hotspots": hotspots,
         "orphan_residues": orphan_residues,
     }
+    if holdout is not None:
+        state["contagion"]["holdout"] = holdout
 
     text = json.dumps(state, indent=2) + "\n"
     if args.out == "-":
         sys.stdout.write(text)
     else:
         Path(args.out).write_text(text, encoding="utf-8")
-    print(f"contagion: residues={len(residues)} stressors={len(stressors)} hotspots={len(hotspots)} orphans={len(orphan_residues)}",
-          file=sys.stderr)
+    print(
+        f"contagion: residues={len(residues)} stressors={len(stressors)} "
+        f"hotspots={len(hotspots)} orphans={len(orphan_residues)} "
+        f"uncovered={len(uncovered_stressors)}",
+        file=sys.stderr,
+    )
     if orphan_residues:
         print(f"WARNING: orphan residues found: {orphan_residues}", file=sys.stderr)
+    if uncovered_stressors:
+        print(f"WARNING: uncovered stressors: {uncovered_stressors}", file=sys.stderr)
+    if holdout and holdout["uncovered"]:
+        print(f"WARNING: hold-out stressors uncovered: {holdout['uncovered']}", file=sys.stderr)
+    if args.strict and (orphan_residues or uncovered_stressors):
+        return 2
     return 0
 
 

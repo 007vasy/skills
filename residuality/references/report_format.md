@@ -5,20 +5,20 @@ Defines the structure, length budgets, and rules for `report.md` produced by `sc
 ## Section order (fixed)
 
 1. **Header** — project name, mode, focus areas (if any), schema version, generated-at, git sha.
-2. **Executive summary** — 3 bullets, max.
+2. **Executive summary** — most-loaded residue, most brittle coupling, uncovered stressors, graph snapshot, and hold-out result when a split exists.
 3. **Run-log diff** — only if `mode: "iterate"` and history has ≥2 entries.
 4. **Naive architecture** — recap + Mermaid `architecture_before.mmd`.
 5. **Stressors** — table, grouped by category.
 6. **Attractors and residues** — per-stressor table; what the business does, what we add.
 7. **Residue stack** — deduped list, each with applies-to coverage and library citations.
 8. **Contagion** — 3-bullet narrative + matrix preview + hotspots + brittleness top-5 + Mermaid `architecture_after.mmd` with overlays.
-9. **Criticality** — N, K, P, regime, deltas.
+9. **Graph and coverage diagnostics** — N, K, uncovered stressors, hold-out, reflection prompts.
 10. **Open questions and assumptions** — anything the user must answer.
 11. **Appendix** — full state.json path, contagion.csv path, summary.json path.
 
 ## Length budgets
 
-- Executive summary: **3 bullets, ≤ 25 words each**. If you can't fit, the analysis is too verbose; prune the stressor / residue lists, not the summary.
+- Executive summary: short diagnostic bullets. Uncovered stressors and hold-out gaps must appear when present.
 - Naive architecture recap: **3-5 sentences** + the Mermaid diagram.
 - Stressors table: rows can be long; section narrative ≤ 100 words.
 - Attractors and residues table: rows can be long; ≤ 100 words narrative.
@@ -33,8 +33,10 @@ Defines the structure, length budgets, and rules for `report.md` produced by `sc
 
 Format:
 - **Most-loaded residue:** `<name>` addresses `<N>` stressors.
-- **Most brittle coupling:** `<R_a>` → `<R_b>` (contagion weight `<x>`).
-- **Criticality:** `<regime>` (N=`<n>`, K=`<k>`, P=`<p>`).
+- **Most brittle coupling:** `<R_a>` → `<R_b>` (brittleness `<x>`).
+- **Uncovered stressors:** `<count>` (`<ids>`), or none in this snapshot.
+- **Graph snapshot:** N=`<n>`, K=`<k>` (descriptive; not a regime verdict).
+- **Hold-out:** covered/total, plus uncovered ids, when `stressor_split.holdout` exists.
 
 Under focus, the first bullet leads with the focus framing instead.
 
@@ -65,17 +67,13 @@ For each residue:
 
 The full coupling matrix is written to `contagion.csv`; do NOT inline a 25×25 grid in the Markdown.
 
-### Criticality section
+### Diagnostics section
 
 Format:
 - **N** = `<n>`
-- **K** = `<k>` (avg coupling)
-- **P** = `<p>` (constraint density)
-- **Regime:** `<frozen|edge|chaotic|indeterminate>`
-
-If regime != edge, list `deltas[]` as bullets, each with the action and expected NKP shift.
-
-If regime == "indeterminate", say so plainly with the reason ("only 12 stressors generated; need ≥25").
+- **K** = `<k>` (average undirected degree of the naive architecture)
+- Uncovered stressors, orphan residues, max residue load, mean coverage, hold-out coverage
+- Diagnostic prompts as bullets. Never write that no further thought is required.
 
 ### Empty sections
 

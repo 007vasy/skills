@@ -1,6 +1,6 @@
 # Watch-outs (read at the top of every run)
 
-These are the failure modes Residuality work tends to fall into. Re-check yourself against this list at every step. Each item names the trap, why it happens, and the explicit guard already baked into the skill.
+These are the failure modes Residuality work tends to fall into. Re-check yourself against this list at every step. Each item names the trap, why it happens, and the explicit guard already baked into the skill. Mechanical guards catch broken artefacts. They do not replace architectural judgement.
 
 ## 1. Boring stressors
 
@@ -11,7 +11,7 @@ These are the failure modes Residuality work tends to fall into. Re-check yourse
 **Guard.**
 - `references/stressor_catalogue.md` enforces 9 categories with minimum counts; you must hit every floor.
 - The brainstorm prompt in `references/prompt_templates.md` mandates ≥1 adversarial, ≥1 regulatory, ≥1 human-error, ≥1 supply-chain stressor, and rewards `novelty ≥ 4`.
-- `scripts/stressor_diversity_check.py` will reject the list and emit `missing_categories` + suggestions if the floor is missed or `boring_score` is high.
+- `scripts/stressor_diversity_check.py` reports `missing_categories` and list size. With `--strict`, missed category floors or fewer than 30 stressors fail. Novelty labels are descriptive.
 - Include at least 3 black-swan / absurd stressors per `prompt_templates.md`.
 
 ## 2. Residues drift into rewrites
@@ -22,7 +22,7 @@ These are the failure modes Residuality work tends to fall into. Re-check yourse
 
 **Guard.**
 - The minimal-residue derivation block in `references/prompt_templates.md` hard-constrains: *smallest viable change to the existing system; if your residue requires replacing a component, you have an attractor description, not a residue — stop and try again.*
-- `references/residue_library.md` patterns are minimal by construction (Outbox, Bulkhead, Circuit Breaker w/ Fallback Cache, Read-Only Degraded Mode, Idempotent Replay). Reach for one of these before inventing.
+- Derive the residue from this attractor and the confirmed stack first. `references/residue_library.md` is an optional prompt afterwards, not a catalogue to match.
 - Residues with `estimated_cost: high` are flagged in the report with a warning footnote — treat that as a smell, not a feature.
 
 ## 3. Wall-of-numbers contagion matrix
@@ -44,7 +44,8 @@ These are the failure modes Residuality work tends to fall into. Re-check yourse
 **Guard.**
 - The state file requires a non-empty `user_stack_facts[]` before residue derivation.
 - The residue prompt block in `references/prompt_templates.md` requires every residue to cite at least one entry from `user_stack_facts` it is compatible with. If none, the rule is *ask the user; do not invent*.
-- The state schema enforces `stack_fit_citations` with `minItems: 1` — you cannot save a residue without at least one citation.
+- The state schema enforces `stack_fit_citations` with `minItems: 1`.
+- `scripts/state_io.py` rejects citations that are not exact entries in `user_stack_facts[]`, and rejects `applies_to_stressors` ids that are not in `stressors[]`.
 
 ## 5. Theatre-residues
 
@@ -54,8 +55,8 @@ These are the failure modes Residuality work tends to fall into. Re-check yourse
 
 **Guard.**
 - The state schema requires `applies_to_stressors` with `minItems: 1`.
-- `scripts/contagion_matrix.py` emits `orphan_residues` (any residue with empty coverage) — a non-empty orphan list is a hard failure.
-- `scripts/report_render.py` refuses to render orphan residues into the residue stack section.
+- `scripts/contagion_matrix.py` emits `orphan_residues` and `uncovered_stressors`. With `--strict`, either list being non-empty is a hard failure. Without `--strict`, both are warnings and the report surfaces them.
+- `scripts/report_render.py` refuses to render orphan residues into the residue stack section, and the executive summary lists uncovered stressors.
 
 ## 6. Iterate mode silently overwrites history
 
@@ -64,7 +65,7 @@ These are the failure modes Residuality work tends to fall into. Re-check yourse
 **Why it happens.** Re-derivation is convenient; preserving prior runs takes discipline.
 
 **Guard.**
-- `scripts/state_io.py save` always appends to `history[]` and never replaces prior entries in `attractors_residues`.
+- `scripts/state_io.py save` always appends to `history[]`. If the destination file already exists, prior `history[]` must be a prefix of the incoming history, and prior `attractors_residues` entries must still be present.
 - Every save tags `updated_at` and best-effort `git_sha`.
 - `scripts/report_render.py` includes a run-log diff section showing what changed between this run and the previous.
 
@@ -79,13 +80,13 @@ These are the failure modes Residuality work tends to fall into. Re-check yourse
 - The stressor brainstorm block in `references/prompt_templates.md` reframes any tech-only stressor as "what does this do to the business?" before accepting it.
 - Attractor names should be readable to a non-engineer ("queue grows faster than service", "we lose customers because the charger won't unlock"). If yours can't be, reword it.
 
-## 8. Premature criticality verdict
+## 8. Premature certification
 
-**Trap.** Calling the system "edge of chaos" with too few residues, or "frozen" because you only generated 3 stressors. The NKP estimate is meaningless until the residue stack is real.
+**Trap.** Treating N, K, coverage, or a diversity report as a verdict that the architecture is resilient. In-sample coverage of the same stressors used to invent residues is not a survival test.
 
-**Why it happens.** The NKP language is alluring; people want to apply it early.
+**Why it happens.** Numbers look like judgement. A clean report lets a team stop thinking.
 
 **Guard.**
-- `scripts/criticality_estimate.py` runs after `residue_stack` is populated and deduped, never before.
-- `references/criticality_guidance.md` documents the minimum: at least 25 stressors and 8 distinct residues before the regime label is meaningful.
-- If thresholds aren't met the report shows `regime: "indeterminate — need more data"` rather than guessing.
+- `scripts/criticality_estimate.py` reports descriptive graph and coverage diagnostics. It does not emit `frozen` / `edge` / `chaotic`.
+- The workflow withholds a hold-out stressor set, freezes the residue stack, and scores those unseen stressors.
+- Human checkpoints sit after architecture capture, after the stressor split, and after residue derivation. The report is a record of assumptions waiting to be broken, not a certificate.

@@ -4,7 +4,9 @@ Load this once at the start of any new project. Skip on `iterate` if a state fil
 
 ## The one-paragraph version
 
-Most software architecture pretends the future is knowable: gather requirements, design, build, ship. Residuality Theory (Barry O'Reilly) starts from the opposite assumption — that the system you ship will meet stressors nobody listed, including ones nobody could have listed. Instead of trying harder to predict, you stress-test the *naive* architecture against deliberately diverse stressors, observe which **attractors** (stable states the business gets pulled into when the stressor hits) emerge, and add the smallest possible **residues** (architectural changes) that let the system survive each attractor. The collected residues become the real architecture. Then you check the residues against each other — **contagion** analysis — to find the dangerous hidden couplings before they bite.
+Most software architecture pretends the future is knowable: gather requirements, design, build, ship. Residuality Theory (Barry O'Reilly) starts from the opposite assumption — that the system you ship will meet stressors nobody listed, including ones nobody could have listed. The deeper lesson is that context keeps moving and cannot be reduced to a static structure. Stressors, attractors, and residues are tools for reflective practice: they provoke architectural thinking. They are not a certificate.
+
+Instead of trying harder to predict, you stress-test the *naive* architecture against deliberately diverse stressors, observe which **attractors** (stable states the business gets pulled into when the stressor hits) emerge, and add the smallest possible **residues** (architectural changes) that let the system survive each attractor. Then you check the residues against each other — **contagion** analysis — and test the frozen stack against stressors that were withheld from derivation.
 
 ## Vocabulary
 
@@ -24,24 +26,26 @@ Most software architecture pretends the future is knowable: gather requirements,
 
 **Coupling matrix.** Rows and columns are residues. Cell `(i, j)` is a 0–1 score of how likely residue `i` failing causes residue `j` to fail. Comes from shared components, shared assumptions, and explicit `couplings[]` entries.
 
-**Criticality (NKP).** From Stuart Kauffman's NKP model. **N** = number of components, **K** = average coupling per component, **P** = constraint density. Systems sit on a spectrum: too low K and you are *frozen* (rigid, brittle to novelty); too high K and you are *chaotic* (small perturbations cascade). The desirable band is the **edge of chaos** — high enough K to adapt, low enough to contain failures. See `criticality_guidance.md` for the heuristic.
+**Graph and coverage diagnostics.** **N** = number of components. **K** = average undirected degree of the naive architecture graph. Coverage, residue load, uncovered stressors, and hold-out survival describe the current snapshot. These numbers do not classify a regime and do not replace judgement. See `criticality_guidance.md`.
 
-**Edge of chaos.** The target regime. Adaptive, not catastrophic. Most production systems start *frozen* (too few residues, too tightly coupled to a happy path) and need stressor-driven residues to climb to the edge.
+**Hold-out stressors.** A subset of stressors withheld from residue derivation. After the stack is frozen, ask whether those unseen stressors still leave the business standing. In-sample coverage of the same list used to invent residues is not a survival test.
 
 ## The loop (canonical, in order)
 
 1. **Capture naive architecture.** Components, edges, business context, assumptions. No resilience theatre. What is *actually* there today (or in the proposal).
-2. **Generate stressors.** ≥30, diverse across all 9 categories, including ≥3 black-swan / absurd entries. Hit the floors in `stressor_catalogue.md`.
-3. **Per stressor, derive attractor + residue.** Attractor first (business-language description of what happens if you do nothing); then the smallest residue that survives it. Cite a `user_stack_facts` entry the residue is compatible with, or ask the user.
-4. **Stack and dedupe.** Many residues collapse together (one circuit breaker often covers 6 different outage stressors). `scripts/residue_dedupe.py` does the merge; the union of `applies_to_stressors` proves coverage.
-5. **Contagion analysis.** Build the incidence + coupling matrices, surface hotspots, brittleness rank, orphan residues.
-6. **Criticality check.** Estimate N, K, P; label the regime; suggest deltas if frozen or chaotic.
-7. **Render report.** Markdown + before/after Mermaid + CSV + JSON summary, with run-log diff if iterating.
+2. **Generate stressors.** ≥30, diverse across all 9 categories, including black-swan / absurd entries. Hit the floors in `stressor_catalogue.md`. Split into a train set and a hold-out set before deriving residues.
+3. **Human checkpoint.** The architect reviews the train stressors, names the business attractors they care about, and confirms assumptions.
+4. **Per train stressor, derive attractor + residue.** Attractor first; then the smallest residue that survives it, from this context. Cite a `user_stack_facts` entry, or ask the user. Record what context shift would expire the residue.
+5. **Stack and dedupe.** Many residues collapse together. `scripts/residue_dedupe.py` proposes merges; a human confirms marginal ones.
+6. **Freeze the stack and test hold-out stressors.** Unseen stressors are scored against the frozen stack. Gaps are findings, not a reason to quietly fit the hold-out set.
+7. **Contagion analysis.** Build the incidence + coupling matrices, surface hotspots, brittleness rank, orphan residues, and uncovered stressors.
+8. **Graph and coverage diagnostics.** Report N, K, coverage gaps, and hold-out results. Do not emit a regime certificate.
+9. **Render report.** Markdown + before/after Mermaid + CSV + JSON summary, with run-log diff if iterating.
 
 ## Three rules nobody breaks
 
 1. **Business-first language.** Stressors and attractors are written so a non-engineer can engage. Tech detail goes in residues.
-2. **Minimal residues.** Smallest viable change. Library patterns first; novel residues only if no pattern fits and you can justify the cost.
+2. **Minimal residues from this context.** Smallest viable change derived from the attractor and the confirmed stack. The residue library is an optional prompt after that thinking, never the starting catalogue.
 3. **No fictional stack.** Every residue cites at least one `user_stack_facts` entry. If you can't, ask — don't invent.
 
 ## Source material
@@ -49,4 +53,4 @@ Most software architecture pretends the future is knowable: gather requirements,
 - Barry O'Reilly, *Residues: Time, Change, and Uncertainty in Software Architecture* (Leanpub).
 - GOTO Copenhagen 2025 talk — EV charging worked example begins ~29:06; contagion ~38:39.
 - Earlier deck with incidence-matrix examples: https://www.jfokus.se/jfokus22-preso/Residuality-Theory.pdf
-- Stuart Kauffman's NKP model for criticality intuitions.
+- Stuart Kauffman's NKP model as a conversational metaphor for coupling; this skill reports descriptive graph statistics rather than regime labels.

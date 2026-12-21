@@ -72,7 +72,7 @@ Then:
 Below the diagram, add a Mermaid `subgraph` legend or a Markdown bullet list mapping each component to the residues that touch it:
 
 ```
-- C03 (Charger Service): circuit_breaker_fallback_cache, charge_session_observability
+- C03 (Charger Service): circuit_breaker_fallback_cache, local_autonomy
 - C05 (Payment Processor): outbox_with_async_reconciliation, idempotent_replay
 ```
 

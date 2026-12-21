@@ -2,6 +2,8 @@
 
 This is the default mode of the skill. Trigger phrases include "do a residuality analysis", "stress-test this architecture", "find architectural residues", "make this architecture resilient".
 
+The scripts catch mechanical failures. Judgement stays with the human. Context will move; this run is a snapshot.
+
 ## Preconditions
 
 Before running, you must have:
@@ -28,27 +30,37 @@ Apply **Block A** from `prompt_templates.md`. Output goes into `state.naive_arch
 
 If `user_stack_facts[]` ends with fewer than 3 entries, ask the user 1-2 clarifying questions. Residue derivation will be unreliable without them.
 
-### 4. Generate stressors
+**Human checkpoint.** Show the naive architecture, stack facts, and assumptions. Ask the user to confirm them and to name any assumption they already doubt. Do not continue on an unconfirmed fictional stack.
+
+### 4. Generate stressors and split train / hold-out
 
 Apply **Block B** from `prompt_templates.md`. Aim for 30-45 stressors. Save into `state.stressors[]`.
 
-Run the diversity check:
+Run the diversity diagnostics:
 ```bash
 python3 scripts/stressor_diversity_check.py --in ./.residuality/<slug>/state.json
 ```
 
-If the script reports `missing_categories` or `boring_score` above threshold, return to Block B and fill the gaps. Do NOT proceed to step 5 until the diversity check passes.
+If the script reports `missing_categories` or fewer than 30 stressors, return to Block B and fill the gaps. Novelty averages are prompts, not a gate.
 
-### 5. Per-stressor attractor + residue
+Write `state.stressor_split`:
+- `train`: stressors used to derive residues
+- `holdout`: stressors withheld until the stack is frozen (a handful is enough; they must not be used in Block D)
 
-For each stressor in `state.stressors[]`:
+**Human checkpoint.** Show both lists. Ask which hold-out stressors the user would not have invented residues for. Do not derive residues until the split is visible.
+
+### 5. Per train stressor: attractor + residue
+
+For each stressor in `state.stressor_split.train` (or every stressor if no split was recorded — then record that the hold-out test was skipped):
 1. Apply **Block C** to extract the attractor.
-2. Apply **Block D** to derive the minimal residue.
+2. Apply **Block D** to derive the minimal residue from this context, including `assumption_expiry`.
 3. Append to `state.attractors_residues[]`.
 
-You may batch this in groups of 5-10 stressors per turn for context efficiency, but never skip the attractor step (Block C) or jump straight to a residue.
+You may batch this in groups of 5-10 stressors per turn for context efficiency, but never skip the attractor step (Block C) or jump straight to a residue. Do not consult hold-out stressors while deriving.
 
 After each batch, save state via `scripts/state_io.py save`.
+
+**Human checkpoint.** Ask the user to defend why each high-cost or high-load residue is minimal, and to read the assumption-expiry notes. Residues the user cannot defend stay in `open_questions[]`.
 
 ### 6. Stack and dedupe
 
@@ -57,38 +69,44 @@ Apply **Block E**. Run:
 python3 scripts/residue_dedupe.py --in ./.residuality/<slug>/state.json --out ./.residuality/<slug>/state.json
 ```
 
-Read the `merge_log`. Confirm marginal merges (similarity 0.75-0.85) by eyeball.
+Read the `merge_log`. Confirm marginal merges (similarity 0.75-0.85) by eyeball. Freeze `residue_stack` after this step: hold-out scoring uses this stack as-is.
 
-### 7. Contagion analysis
+### 7. Hold-out falsification
+
+Score hold-out stressors against the frozen stack. A residue may cover a hold-out stressor only if that coverage was already true of the frozen `applies_to_stressors` lists — do not add new residues to chase the hold-out set in this pass.
+
+Run contagion (next step) so `contagion.holdout` is populated. Uncovered hold-out stressors are the finding. If the user later wants residues for those stressors, that is a new iterate pass, recorded in history.
+
+### 8. Contagion analysis
 
 Apply **Block F**. For every meaningful residue pair, decide if a coupling exists; record into `state.contagion.couplings[]` (this is added to the state pre-script). Then run:
 ```bash
 python3 scripts/contagion_matrix.py --in ./.residuality/<slug>/state.json --out ./.residuality/<slug>/state.json
 ```
 
-Read `hotspots`, `brittleness_rank`, `orphan_residues`. **`orphan_residues` MUST be empty** — if not, you have theatre-residues; fix them before continuing.
+Read `hotspots`, `brittleness_rank`, `orphan_residues`, `uncovered_stressors`, and `holdout`. **`orphan_residues` MUST be empty** — if not, you have theatre-residues; fix them before continuing. Surface every uncovered stressor.
 
-### 8. Criticality estimate
+### 9. Graph and coverage diagnostics
 
 Apply **Block G**. Run:
 ```bash
 python3 scripts/criticality_estimate.py --in ./.residuality/<slug>/state.json --out ./.residuality/<slug>/state.json
 ```
 
-If the regime is `frozen` or `chaotic`, surface the suggested deltas to the user. They are not auto-applied; the user decides.
+Surface `diagnostics` and `prompts`. There is no regime label and no "no deltas required" all-clear.
 
-### 9. Render report
+### 10. Render report
 
 Apply **Block H**. Run:
 ```bash
 python3 scripts/report_render.py --in ./.residuality/<slug>/state.json --out-dir ./.residuality/<slug>/
 ```
 
-Open `report.md`. Verify against the watchout checklist. Report-back to the user with a brief summary plus the path.
+Open `report.md`. Verify against the watchout checklist. Report-back to the user with uncovered stressors, hold-out gaps, assumption-expiry notes, and the path. Ask what context shift would make this snapshot stale.
 
-### 10. Append history
+### 11. Append history
 
-`scripts/state_io.py save` will already have appended a `history[]` entry tagged `mode: "analyze"`. Confirm `changed_sections` covers what you actually changed.
+`scripts/state_io.py save` will already have appended a `history[]` entry tagged `mode: "analyze"`. Confirm `changed_sections` covers what you actually changed. Save refuses dropped history or dropped `attractors_residues`.
 
 ## Outputs
 

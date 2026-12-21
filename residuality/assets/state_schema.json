@@ -62,6 +62,21 @@
         "summary_json_path": { "type": "string" }
       }
     },
+    "stressor_split": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "train": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^S[0-9]{2,}$" }
+        },
+        "holdout": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^S[0-9]{2,}$" },
+          "description": "Stressors withheld from residue derivation. After the stack is frozen, coverage of these ids is the hold-out check."
+        }
+      }
+    },
     "history": {
       "type": "array",
       "items": {
@@ -74,7 +89,7 @@
           "note": { "type": "string" },
           "changed_sections": {
             "type": "array",
-            "items": { "type": "string", "enum": ["naive_architecture", "user_stack_facts", "stressors", "attractors_residues", "residue_stack", "contagion", "criticality", "report", "open_questions", "focus"] }
+            "items": { "type": "string", "enum": ["naive_architecture", "user_stack_facts", "stressors", "attractors_residues", "residue_stack", "contagion", "criticality", "report", "open_questions", "focus", "stressor_split"] }
           }
         }
       }
@@ -184,15 +199,21 @@
         },
         "source_pattern": { "type": ["string", "null"], "description": "Reference to residue_library.md pattern id, or null if novel." },
         "estimated_cost": { "type": "string", "enum": ["low", "med", "high"] },
+        "assumption_expiry": {
+          "type": "string",
+          "description": "What context shift in the next 6-18 months would silently break this residue."
+        },
         "merge_log": {
           "type": "array",
           "items": {
             "type": "object",
             "required": ["kept_id", "dropped_id", "similarity"],
+            "additionalProperties": false,
             "properties": {
-              "kept_id": { "type": "string" },
+              "kept_id": { "type": ["string", "null"] },
               "dropped_id": { "type": "string" },
-              "similarity": { "type": "number" }
+              "similarity": { "type": "number" },
+              "reason": { "type": "string" }
             }
           }
         }
@@ -228,7 +249,24 @@
         },
         "stressor_coverage": {
           "type": "object",
-          "additionalProperties": { "type": "number" }
+          "additionalProperties": { "type": "number", "minimum": 0 },
+          "description": "Per-stressor count of residues that address it. Not clamped to 1."
+        },
+        "uncovered_stressors": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Stressor ids with coverage 0."
+        },
+        "holdout": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "stressor_ids": { "type": "array", "items": { "type": "string" } },
+            "covered": { "type": "array", "items": { "type": "string" } },
+            "uncovered": { "type": "array", "items": { "type": "string" } },
+            "covered_count": { "type": "integer", "minimum": 0 },
+            "holdout_count": { "type": "integer", "minimum": 0 }
+          }
         },
         "residue_load": {
           "type": "object",
@@ -261,6 +299,7 @@
             "required": ["residue_id", "reason"],
             "properties": {
               "residue_id": { "type": "string" },
+              "score": { "type": "number" },
               "reason": { "type": "string" }
             }
           }
@@ -274,24 +313,24 @@
     },
     "criticality": {
       "type": "object",
-      "required": ["N", "K", "P", "regime"],
+      "required": ["N", "K"],
       "additionalProperties": false,
       "properties": {
         "N": { "type": "integer", "minimum": 0 },
         "K": { "type": "number", "minimum": 0 },
-        "P": { "type": "number", "minimum": 0, "maximum": 1 },
-        "regime": { "type": "string", "enum": ["frozen", "edge", "chaotic"] },
-        "deltas": {
+        "diagnostics": { "type": "object" },
+        "prompts": {
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["action", "expected_NKP_shift"],
+            "required": ["action"],
             "properties": {
               "action": { "type": "string" },
-              "expected_NKP_shift": { "type": "string" }
+              "kind": { "type": "string" }
             }
           }
-        }
+        },
+        "notes": { "type": "string" }
       }
     }
   }

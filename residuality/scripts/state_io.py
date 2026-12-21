@@ -5,7 +5,9 @@ Subcommands:
   init       Create an empty state at --path with the given --project and --mode.
   load       Read state from --path, validate, print to stdout.
   save       Read JSON from --in (or stdin), validate, write atomically to --path.
-             Always appends a history entry; never replaces prior attractors_residues.
+             Always appends a history entry. If --path already exists, prior
+             history[] must be a prefix of the incoming history, and prior
+             attractors_residues entries must still be present.
   validate   Validate JSON at --in (or stdin) against the schema; exit non-zero on error.
 
 Standard library only. Validation uses `jsonschema` if installed (full Draft 2020-12),
@@ -32,7 +34,6 @@ SCHEMA_PATH = SKILL_ROOT / "assets" / "state_schema.json"
 
 VALID_MODES = ("analyze", "wizard", "iterate", "contagion-only")
 VALID_FOCUS = ("security", "cost", "regulatory", "performance", "safety")
-VALID_REGIMES = ("frozen", "edge", "chaotic")
 VALID_CATEGORIES = (
     "regulatory", "market", "tech", "human", "adversarial",
     "environmental", "supply-chain", "scale", "time",
@@ -118,8 +119,10 @@ def _validate_minimal(state: dict) -> list[str]:
         _validate_residue_minimal(r, f"residue_stack[{i}]", errs)
     crit = state.get("criticality")
     if crit is not None:
-        if crit.get("regime") not in VALID_REGIMES and not str(crit.get("regime", "")).startswith("indeterminate"):
-            errs.append("criticality.regime: must be frozen|edge|chaotic|indeterminate ...")
+        if "N" not in crit or "K" not in crit:
+            errs.append("criticality: N and K are required descriptive metrics")
+        if "regime" in crit:
+            errs.append("criticality.regime: removed; use diagnostics instead of a regime label")
     return errs
 
 
@@ -138,8 +141,77 @@ def _validate_residue_minimal(r: dict, prefix: str, errs: list[str]) -> None:
         errs.append(f"{prefix}.stack_fit_citations: must have minItems 1 (fictional-stack guard)")
 
 
+def _validate_provenance(state: dict) -> list[str]:
+    """Cross-field guards jsonschema cannot express: citations and stressor ids."""
+    errs: list[str] = []
+    facts = set(state.get("user_stack_facts") or [])
+    stressor_ids = {s.get("id") for s in (state.get("stressors") or []) if s.get("id")}
+
+    def check_residue(r: dict, prefix: str) -> None:
+        for cite in r.get("stack_fit_citations") or []:
+            if cite not in facts:
+                errs.append(
+                    f"{prefix}.stack_fit_citations: {cite!r} is not in user_stack_facts"
+                )
+        for sid in r.get("applies_to_stressors") or []:
+            if sid not in stressor_ids:
+                errs.append(
+                    f"{prefix}.applies_to_stressors: {sid!r} is not in stressors[]"
+                )
+
+    for i, ar in enumerate(state.get("attractors_residues") or []):
+        sid = ar.get("stressor_id")
+        if sid and sid not in stressor_ids:
+            errs.append(f"attractors_residues[{i}].stressor_id: {sid!r} is not in stressors[]")
+        check_residue(ar.get("residue") or {}, f"attractors_residues[{i}].residue")
+    for i, r in enumerate(state.get("residue_stack") or []):
+        check_residue(r, f"residue_stack[{i}]")
+
+    split = state.get("stressor_split") or {}
+    for key in ("train", "holdout"):
+        for sid in split.get(key) or []:
+            if sid not in stressor_ids:
+                errs.append(f"stressor_split.{key}: {sid!r} is not in stressors[]")
+    return errs
+
+
 def validate_state(state: dict) -> list[str]:
-    return _validate_with_jsonschema(state)
+    errs = _validate_with_jsonschema(state)
+    errs.extend(_validate_provenance(state))
+    return errs
+
+
+def _history_prefix_ok(prior: list, incoming: list) -> bool:
+    if len(incoming) < len(prior):
+        return False
+    return incoming[: len(prior)] == prior
+
+
+def _attractor_keys(entries: list) -> set[tuple]:
+    keys = set()
+    for ar in entries or []:
+        residue = ar.get("residue") or {}
+        keys.add((ar.get("stressor_id"), residue.get("id")))
+    return keys
+
+
+def check_append_only(prior: dict, incoming: dict) -> list[str]:
+    errs: list[str] = []
+    prior_history = prior.get("history") or []
+    incoming_history = incoming.get("history") or []
+    if not _history_prefix_ok(prior_history, incoming_history):
+        errs.append("history: prior entries were dropped or rewritten; history is append-only")
+    missing = _attractor_keys(prior.get("attractors_residues") or []) - _attractor_keys(
+        incoming.get("attractors_residues") or []
+    )
+    if missing:
+        rendered = ", ".join(f"{sid}/{rid}" for sid, rid in sorted(missing))
+        errs.append(
+            "attractors_residues: prior entries missing ("
+            + rendered
+            + "); mark obsolete residues in merge_log instead of deleting them"
+        )
+    return errs
 
 
 # ---------- I/O ----------
@@ -239,6 +311,14 @@ def cmd_load(args: argparse.Namespace) -> int:
 
 def cmd_save(args: argparse.Namespace) -> int:
     state = read_json(args.in_)
+    if args.path and args.path != "-" and Path(args.path).exists():
+        prior = json.loads(Path(args.path).read_text(encoding="utf-8"))
+        append_errs = check_append_only(prior, state)
+        if append_errs:
+            print("APPEND-ONLY CHECK FAILED — refusing to save:", file=sys.stderr)
+            for e in append_errs:
+                print("  - " + e, file=sys.stderr)
+            return 2
     state["updated_at"] = now_iso()
     if args.git_sha:
         state["git_sha"] = best_effort_git_sha()

@@ -71,12 +71,12 @@ Per-stressor derivation. {{ar_count}} entries.
 
 Full coupling matrix: `contagion.csv`.
 
-## Criticality
+## Graph and coverage diagnostics
 
-- **N** = {{N}}
-- **K** = {{K}}
-- **P** = {{P}}
-- **Regime:** {{regime}}
+- **N** = {{N}} (components)
+- **K** = {{K}} (average undirected degree of the naive architecture)
+
+{{diagnostics}}
 
 {{deltas_section}}
 
